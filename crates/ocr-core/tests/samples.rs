@@ -93,7 +93,17 @@ fn gpu_reads_the_same_text_as_cpu() {
             let r = read(e, file, 0, &OcrOptions { device, ..Default::default() }, false).unwrap();
             assert_eq!(r.metrics.device_note, None);
             eprintln!("{file} {} {:.1} 秒", r.metrics.device, t.elapsed().as_secs_f32());
-            r.lines.into_iter().map(|l| l.text).collect::<Vec<_>>()
+            // 2 つの読み方の信頼度がほぼ同点だと、端数の違いで採用する側が入れ替わる。
+            // そのため採用した文字だけでなく、候補の組が同じかを比べる
+            r.lines
+                .into_iter()
+                .map(|l| {
+                    let mut readings = vec![l.text];
+                    readings.extend(l.other.map(|o| o.text));
+                    readings.sort();
+                    readings
+                })
+                .collect::<Vec<_>>()
         };
         assert_eq!(texts(DeviceChoice::Gpu), texts(DeviceChoice::Cpu), "{file}");
     }
