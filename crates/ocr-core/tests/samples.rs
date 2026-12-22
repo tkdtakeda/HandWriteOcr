@@ -1,0 +1,85 @@
+//! 同梱サンプルを実際のモデルで読む。`node scripts/fetch-runtime.mjs` の後に動く。
+
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::OnceLock;
+
+use ocr_core::pipeline::{Job, PageInput, CANCELLED};
+use ocr_core::*;
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn engine() -> Option<&'static OcrEngine> {
+    static ENGINE: OnceLock<Option<OcrEngine>> = OnceLock::new();
+    ENGINE
+        .get_or_init(|| {
+            let runtime = root().join("runtime");
+            if !runtime.join("models").exists() {
+                // CI では必ず用意する。手元で未取得のときだけ飛ばす
+                assert!(std::env::var("CI").is_err(), "runtime/ がありません");
+                eprintln!("runtime/ がないため、モデルを使うテストを飛ばしました");
+                return None;
+            }
+            Some(OcrEngine::new(&runtime.join("models"), &runtime.join("native")).unwrap())
+        })
+        .as_ref()
+}
+
+fn read(engine: &OcrEngine, file: &str, page: usize, opt: &OcrOptions, cancel: bool) -> anyhow::Result<PageResult> {
+    let doc = Document::open(std::fs::read(root().join("app/ui/public/samples").join(file))?)?;
+    let image = doc.raster(page)?;
+    engine.recognize(
+        PageInput { image: &image, embedded: doc.embedded(page)?, prepare_ms: 0.0, embedded_ms: 0.0 },
+        opt,
+        &Job { cancel: &AtomicBool::new(cancel), progress: &|_| {} },
+    )
+}
+
+fn cpu() -> OcrOptions {
+    OcrOptions { device: DeviceChoice::Cpu, ..Default::default() }
+}
+
+#[test]
+fn embedded_text_is_used_without_ocr() {
+    let Some(e) = engine() else { return };
+    let r = read(e, "form-embedded.pdf", 0, &cpu(), false).unwrap();
+    assert!(r.lines.iter().all(|l| l.source == TextSource::Embedded), "{:?}", r.notes);
+    assert!(r.lines.iter().any(|l| l.text == "六角ボルト M8"));
+    assert_eq!(r.metrics.detect_ms, 0.0);
+}
+
+#[test]
+fn handwriting_in_pdf_is_read_beside_embedded_text() {
+    let Some(e) = engine() else { return };
+    let r = read(e, "form-embedded.pdf", 1, &cpu(), false).unwrap();
+    let find = |t: &str| r.lines.iter().find(|l| l.text == t).unwrap_or_else(|| panic!("{t} がない: {:?}", r.lines));
+    assert_eq!(find("A-105").source, TextSource::Embedded);
+    assert_ne!(find("良好").source, TextSource::Embedded);
+    // 見出し 6 + 部品 3 行 × 4 列 = 18。増えていれば同じ文字を二重に読んでいる
+    assert_eq!(r.lines.len(), 18, "{:?}", r.lines.iter().map(|l| &l.text).collect::<Vec<_>>());
+}
+
+#[test]
+fn hidden_scanner_text_is_replaced_by_ocr() {
+    let Some(e) = engine() else { return };
+    let r = read(e, "scan-hidden-text.pdf", 0, &cpu(), false).unwrap();
+    assert!(r.lines.iter().any(|l| l.text == "作業報告書"));
+    assert!(!r.notes.is_empty());
+}
+
+#[test]
+fn region_limits_what_is_read() {
+    let Some(e) = engine() else { return };
+    let opt = OcrOptions { regions: vec![Rect::new(330.0, 200.0, 380.0, 250.0)], ..cpu() };
+    let r = read(e, "photo-notes.jpg", 0, &opt, false).unwrap();
+    let texts: Vec<&str> = r.lines.iter().map(|l| l.text.as_str()).collect();
+    assert!(texts.contains(&"キズあり") && texts.len() == 2, "{texts:?}");
+}
+
+#[test]
+fn cancel_stops_with_a_clear_message() {
+    let Some(e) = engine() else { return };
+    assert_eq!(read(e, "photo-notes.jpg", 0, &cpu(), true).unwrap_err().to_string(), CANCELLED);
+}

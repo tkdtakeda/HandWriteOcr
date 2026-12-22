@@ -1,0 +1,67 @@
+# Windows 用の配布 ZIP を作る。できあがりは実行結果の Artifacts から受け取る
+name: windows
+on:
+  push:
+    branches: ["**"]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: cargo-
+      - uses: actions/cache@v4
+        with:
+          path: runtime
+          key: runtime-${{ hashFiles('scripts/fetch-runtime.mjs') }}
+      - name: モデルと実行部品を取得
+        run: node scripts/fetch-runtime.mjs
+      - name: 画面を作る
+        working-directory: app/ui
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit 1 }
+          npm test
+          if ($LASTEXITCODE) { exit 1 }
+          npm run build
+      - name: 本体を作る
+        run: cargo build --release --locked -p ocr-core -p handwrite-ocr --features handwrite-ocr/custom-protocol
+      - name: 手書き用モデルの下ごしらえ
+        run: target/release/ocr-cli.exe --prepare
+      - name: テスト
+        run: cargo test --release --locked -p ocr-core
+      - name: 実際に読めるか（CPU）
+        run: target/release/ocr-cli.exe --device cpu --repeat 2 (Get-ChildItem app/ui/public/samples/*.*).FullName
+      # 仮想マシンに GPU はないが、DirectML の部品が読み込めるかはソフトウェア描画で確かめられる
+      - name: DirectML を読み込めるか（参考）
+        continue-on-error: true
+        run: |
+          target/release/ocr-cli.exe --benchmark
+          target/release/ocr-cli.exe --device gpu --repeat 2 app/ui/public/samples/photo-dirt.jpg
+      - name: 配布フォルダーにまとめる
+        run: node scripts/package.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HandWriteOcr-windows-x64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30

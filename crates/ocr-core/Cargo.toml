@@ -1,0 +1,27 @@
+[package]
+name = "ocr-core"
+version.workspace = true
+edition.workspace = true
+description = "画像・PDF から文字を取り出す処理本体（画面には依存しない）"
+
+[lib]
+name = "ocr_core"
+
+[[bin]]
+name = "ocr-cli"
+path = "src/bin/ocr-cli.rs"
+
+[dependencies]
+anyhow = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "gif", "tiff", "webp"] }
+imageproc = { version = "0.27", default-features = false, features = ["rayon"] }
+# ONNX Runtime は DLL として同梱し実行時に読む。DirectML 版の配布は 1.24 系までなので API は 24 に合わせる
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24", "directml"] }
+# 0.9.8 は文字化け判定の真偽が逆。pdf.rs で補正しているので版を固定する
+pdfium-render = "=0.9.8"
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Graphics_Dxgi", "Win32_System_LibraryLoader"] }

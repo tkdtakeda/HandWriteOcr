@@ -1,0 +1,21 @@
+[package]
+name = "handwrite-ocr"
+version.workspace = true
+edition.workspace = true
+description = "画像・PDF の文字読み取り"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+anyhow = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+ocr-core = { path = "../../crates/ocr-core" }
+rfd = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = "2"
+
+[features]
+# 配布版の作成時に tauri-cli が付ける
+custom-protocol = ["tauri/custom-protocol"]

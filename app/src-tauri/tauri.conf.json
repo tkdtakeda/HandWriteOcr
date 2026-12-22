@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "HandWriteOcr",
+  "identifier": "jp.local.handwriteocr",
+  "build": { "frontendDist": "../ui/dist" },
+  "app": {
+    "windows": [
+      { "label": "main", "title": "文字読み取り", "width": 1440, "height": 880, "minWidth": 1100, "minHeight": 640, "center": true, "dragDropEnabled": false }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost blob:"
+    }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.ico", "icons/icon.png"] }
+}
