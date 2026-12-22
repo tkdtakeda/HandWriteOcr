@@ -15,6 +15,8 @@ pub mod pdf;
 pub mod pipeline;
 pub mod recognize;
 pub mod runtime;
+#[cfg(all(windows, feature = "software-gpu"))]
+mod software_gpu;
 pub mod types;
 
 pub use document::Document;

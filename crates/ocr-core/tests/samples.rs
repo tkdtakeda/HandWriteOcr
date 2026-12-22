@@ -78,6 +78,27 @@ fn region_limits_what_is_read() {
     assert!(texts.contains(&"キズあり") && texts.len() == 2, "{texts:?}");
 }
 
+/// GPU と CPU で同じ文字が読めること。GPU のない CI では `--features software-gpu` で確かめる
+#[cfg(windows)]
+#[test]
+fn gpu_reads_the_same_text_as_cpu() {
+    let Some(e) = engine() else { return };
+    if !cfg!(feature = "software-gpu") {
+        eprintln!("GPU の有無は PC によるため、software-gpu を付けたときだけ確かめます");
+        return;
+    }
+    for file in ["photo-dirt.jpg", "photo-notes.jpg", "photo-list.jpg"] {
+        let texts = |device| {
+            let t = std::time::Instant::now();
+            let r = read(e, file, 0, &OcrOptions { device, ..Default::default() }, false).unwrap();
+            assert_eq!(r.metrics.device_note, None);
+            eprintln!("{file} {} {:.1} 秒", r.metrics.device, t.elapsed().as_secs_f32());
+            r.lines.into_iter().map(|l| l.text).collect::<Vec<_>>()
+        };
+        assert_eq!(texts(DeviceChoice::Gpu), texts(DeviceChoice::Cpu), "{file}");
+    }
+}
+
 #[test]
 fn cancel_stops_with_a_clear_message() {
     let Some(e) = engine() else { return };

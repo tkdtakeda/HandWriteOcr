@@ -51,12 +51,6 @@ jobs:
         run: cargo test --release --locked -p ocr-core
       - name: 実際に読めるか（CPU）
         run: target/release/ocr-cli.exe --device cpu --repeat 2 (Get-ChildItem app/ui/public/samples/*.*).FullName
-      # 仮想マシンに GPU はないが、DirectML の部品が読み込めるかはソフトウェア描画で確かめられる
-      - name: DirectML を読み込めるか（参考）
-        continue-on-error: true
-        run: |
-          target/release/ocr-cli.exe --benchmark
-          target/release/ocr-cli.exe --device gpu --repeat 2 app/ui/public/samples/photo-dirt.jpg
       - name: 配布フォルダーにまとめる
         run: node scripts/package.mjs
       - uses: actions/upload-artifact@v4
@@ -65,3 +59,6 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 30
+      # 仮想マシンに GPU はないので、Windows 標準のソフトウェア GPU で「CPU と同じ文字が読めるか」を確かめる
+      - name: DirectML で同じ結果になるか
+        run: cargo test --release --locked -p ocr-core --features software-gpu --test samples -- --nocapture gpu_reads

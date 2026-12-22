@@ -1,0 +1,40 @@
+/* 見た目の値はここだけに書く。部品は「意味づけ」の側を参照する */
+:root {
+  /* ── 基本の色 ── */
+  --c-blue-50: #eff5fa; --c-blue-100: #dce9f4; --c-blue-200: #b9d2e8; --c-blue-600: #1f5f99; --c-blue-700: #184c7b; --c-blue-900: #12324f;
+  --c-gray-0: #ffffff; --c-gray-50: #f6f8fa; --c-gray-100: #ecf0f4; --c-gray-200: #d8dfe6; --c-gray-400: #8b98a5; --c-gray-600: #566370; --c-gray-900: #1d2731;
+  --c-teal-600: #1b7f86; --c-teal-50: #e6f4f4;
+  --c-amber-700: #8a5300; --c-amber-500: #d98a14; --c-amber-50: #fdf4e3;
+  --c-green-700: #21703f; --c-green-50: #e8f5ec;
+  --c-red-700: #b3322c; --c-red-50: #fcedec;
+
+  /* ── 意味づけ ── */
+  --color-primary: var(--c-blue-600); --color-primary-strong: var(--c-blue-700); --color-primary-soft: var(--c-blue-50); --color-primary-line: var(--c-blue-200);
+  --color-surface: var(--c-gray-0); --color-page: var(--c-gray-50); --color-canvas: var(--c-gray-200);
+  --color-line: var(--c-gray-200); --color-line-soft: var(--c-gray-100); --color-control-line: var(--c-gray-400);
+  --color-text: var(--c-gray-900); --color-muted: var(--c-gray-600); --color-on-primary: var(--c-gray-0);
+  --color-check: var(--c-amber-700); --color-check-mark: var(--c-amber-500); --color-check-soft: var(--c-amber-50);
+  --color-ok: var(--c-green-700); --color-ok-soft: var(--c-green-50);
+  --color-error: var(--c-red-700); --color-error-soft: var(--c-red-50);
+  --color-region: var(--c-teal-600); --color-region-soft: var(--c-teal-50);
+  --color-shade: rgb(18 50 79 / .45); --color-backdrop: rgb(18 50 79 / .35);
+
+  --font: "Yu Gothic UI", "Meiryo UI", "Hiragino Sans", "Noto Sans CJK JP", sans-serif;
+  --radius-s: 4px; --radius-m: 8px; --shadow: 0 4px 16px rgb(18 50 79 / .18);
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px;
+  --time: .16s;
+  --width-rail: 68px; --width-side: 330px; --width-results: clamp(340px, 29vw, 460px); --width-manual: 820px;
+  --height-crop: 44px;
+
+  /* ── 密度（標準） ── */
+  --font-size-body: 14px; --font-size-small: 12px; --font-size-title: 16px; --font-size-input: 17px; --line-height-body: 1.55;
+  --control-height: 34px; --control-height-small: 28px; --topbar-height: 52px; --row-gap: 12px;
+}
+[data-density="compact"] {
+  --font-size-body: 13px; --font-size-small: 11.5px; --font-size-title: 14px; --font-size-input: 15px; --line-height-body: 1.4;
+  --control-height: 28px; --control-height-small: 24px; --topbar-height: 44px; --row-gap: 6px; --height-crop: 32px;
+}
+[data-density="comfortable"] {
+  --font-size-body: 16px; --font-size-small: 13.5px; --font-size-title: 18px; --font-size-input: 20px; --line-height-body: 1.7;
+  --control-height: 42px; --control-height-small: 34px; --topbar-height: 60px; --row-gap: 18px; --height-crop: 56px;
+}

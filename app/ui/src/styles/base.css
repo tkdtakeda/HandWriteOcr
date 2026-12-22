@@ -1,0 +1,54 @@
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: grid; grid-template-rows: var(--topbar-height) minmax(0, 1fr); height: 100dvh; overflow: hidden;
+  background: var(--color-page); color: var(--color-text); font: var(--font-size-body)/var(--line-height-body) var(--font);
+}
+h2, h3, p, ul, pre { margin: 0; padding: 0; }
+ul { list-style: none; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+
+/* ── 骨組み ── */
+.layout { display: grid; grid-template-columns: var(--width-rail) auto minmax(0, 1fr) var(--width-results); min-height: 0; }
+.rail { grid-column: 1; }
+.side { grid-column: 2; width: var(--width-side); }
+.viewer-area { grid-column: 3; position: relative; min-width: 0; min-height: 0; }
+.results { grid-column: 4; }
+.spacer { flex: 1; }
+.muted { color: var(--color-muted); font-size: var(--font-size-small); }
+.muted > i { margin-right: var(--space-1); }
+
+/* ── 上部バー ── */
+.topbar { display: flex; align-items: center; gap: var(--space-4); padding: 0 var(--space-4); background: var(--color-surface); border-bottom: 1px solid var(--color-line); }
+.brand { display: flex; align-items: center; gap: var(--space-2); font-weight: 700; font-size: var(--font-size-title); color: var(--color-primary-strong); white-space: nowrap; }
+.tag { font-size: var(--font-size-small); font-weight: 400; padding: 0 var(--space-2); border-radius: var(--radius-s); background: var(--color-primary-soft); border: 1px solid var(--color-primary-line); }
+.topbar__actions { margin-left: auto; display: flex; gap: var(--space-2); }
+.cta { min-width: 216px; justify-content: center; }
+.job { flex: 1; max-width: 640px; }
+.job__text { display: flex; gap: var(--space-3); align-items: center; white-space: nowrap; font-size: var(--font-size-small); }
+.warn-text { color: var(--color-check); font-weight: 700; display: inline-flex; gap: var(--space-1); align-items: center; }
+.bar { height: 5px; margin-top: var(--space-1); border-radius: var(--radius-s); background: var(--color-line-soft); overflow: hidden; }
+.bar > div { height: 100%; background: var(--color-primary); transition: width var(--time); }
+.bar--unknown > div { width: 30% !important; animation: slide 1.4s infinite ease-in-out; }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+
+/* ── アイコン列 ── */
+.rail { display: flex; flex-direction: column; padding: var(--space-2) var(--space-1); gap: var(--space-1); background: var(--color-surface); border-right: 1px solid var(--color-line); overflow-y: auto; }
+.rail__button { position: relative; display: grid; justify-items: center; gap: 2px; padding: var(--space-2) 0; border: 0; border-radius: var(--radius-m); background: none; color: var(--color-muted); font-size: var(--font-size-small); transition: background var(--time); }
+.rail__button i { font-size: var(--font-size-title); }
+.rail__button:hover { background: var(--color-line-soft); }
+.rail__button[aria-expanded="true"] { background: var(--color-primary-soft); color: var(--color-primary-strong); font-weight: 700; box-shadow: inset 3px 0 var(--color-primary); }
+.rail__badge { position: absolute; top: 2px; right: 2px; padding: 0 var(--space-1); border-radius: var(--radius-m); background: var(--color-primary); color: var(--color-on-primary); font-size: 10px; line-height: 16px; }
+.rail__badge:empty { display: none; }
+
+/* ── 脇のパネル ── */
+.side { display: flex; flex-direction: column; min-height: 0; background: var(--color-surface); border-right: 1px solid var(--color-line); }
+.side__head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); }
+.side__head h2 { font-size: var(--font-size-title); }
+.side__body { flex: 1; overflow-y: auto; padding: 0 var(--space-4) var(--space-5); }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

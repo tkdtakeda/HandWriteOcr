@@ -1,0 +1,260 @@
+// 利用者の操作を、処理本体の呼び出しと状態の変更につなぐ。
+
+import { CANCELLED, type Backend } from "../backend/backend.ts";
+import type { History } from "../metrics/history.ts";
+import { learn } from "../reading/learner.ts";
+import type { Notify } from "../ui/toast.ts";
+import { SAMPLES } from "./samples.ts";
+import type { LineView, Page, Store } from "./store.ts";
+import type { Metrics, Opened } from "./types.ts";
+
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+const EMPTY_METRICS: Metrics = {
+  modelLoadMs: 0, prepareMs: 0, embeddedMs: 0, detectMs: 0, printedMs: 0, handwritingMs: 0, totalMs: 0, pageWidth: 0, pageHeight: 0,
+  areaRatio: 0, regionCount: 0, lineCount: 0, embeddedLines: 0, handwritingLines: 0, detectSize: 0, device: "", deviceNote: null,
+};
+
+export class Actions {
+  private jobId = 1;
+  private runningJob = 0;
+  private readonly searching = new WeakMap<Page, Promise<void>>();
+  private readonly store: Store;
+  private readonly backend: Backend;
+  private readonly history: History;
+  private readonly notify: Notify;
+
+  constructor(store: Store, backend: Backend, history: History, notify: Notify) {
+    this.store = store; this.backend = backend; this.history = history; this.notify = notify;
+  }
+
+  // ── ファイル ──
+  async openFiles(files: File[]): Promise<void> {
+    if (!files.length) return;
+    const failed: string[] = [];
+    let ok = 0;
+    for (const file of files) {
+      try {
+        this.addOpened(file.name || "貼り付けた画像", await this.backend.open(file), false);
+        ok++;
+      } catch (e) { failed.push(`${file.name || "貼り付けた画像"}：${message(e)}`); }
+    }
+    if (failed.length) this.notify({ kind: "error", text: `${ok ? `${ok} 件を読み込み、` : ""}${failed.length} 件は読み込めませんでした`, detail: failed.join("\n") });
+  }
+
+  async openSamples(ids: string[]): Promise<void> {
+    for (const s of SAMPLES.filter((x) => ids.includes(x.file))) {
+      if (this.store.pages.some((p) => p.isSample && p.name === s.title)) continue;
+      try { this.addOpened(s.title, await this.backend.openSample(s.file), true); }
+      catch (e) { this.notify({ kind: "error", text: `サンプル「${s.title}」を読み込めませんでした`, detail: message(e) }); }
+    }
+  }
+
+  private addOpened(name: string, o: Opened, isSample: boolean): void {
+    this.store.addPages(o.pages.map((p, index) => ({ docId: o.id, index, name, pageCount: o.pages.length, isPdf: o.isPdf, isSample, width: p.width, height: p.height })));
+  }
+
+  /** 読み取り中のページは外さない（結果の行き先がなくなるため） */
+  private remove(match: (p: Page) => boolean, label: string): void {
+    const busy = (p: Page) => p.status === "running" || p.status === "waiting";
+    if (this.store.pages.some((p) => match(p) && busy(p))) {
+      this.notify({ kind: "warn", text: "読み取り中のファイルは外せません。中止してから外してください" });
+      return;
+    }
+    const before = [...this.store.pages];
+    const count = before.filter(match).length;
+    if (!count) return;
+    const gone = this.store.removePages(match);
+    let undone = false;
+    this.notify({
+      kind: "info", text: `${label}（${count} ページ）を外しました`,
+      action: { label: "元に戻す", run: () => { undone = true; this.store.pages = [...before, ...this.store.pages.filter((p) => !before.includes(p))]; if (before[0]) { this.store.currentKey = 0; this.store.show(before[0].key); } } },
+      onClose: () => { if (!undone) for (const id of gone) void this.backend.close(id); },
+    });
+  }
+  removeDocument(page: Page): void { this.remove((p) => p.docId === page.docId, `「${page.name}」`); }
+  clearSamples(): void { this.remove((p) => p.isSample, "サンプル"); }
+  clearAll(): void { this.remove(() => true, "すべてのファイル"); }
+
+  async rotate(page: Page): Promise<void> {
+    if (page.status === "running" || page.status === "waiting") return;
+    try {
+      const info = await this.backend.rotate(page.docId, page.index);
+      const hadResult = page.result !== null;
+      Object.assign(page, { ...info, regions: [], regionKey: "", result: null, status: "new", confirmed: {}, removed: [] });
+      this.store.selectedLine = null;
+      const { bus } = this.store;
+      bus.emit("view"); bus.emit("pages"); bus.emit("results"); bus.emit("regions");
+      if (hadResult) this.notify({ kind: "info", text: "向きを変えたので、読み取り結果を消しました。もう一度読み取ってください" });
+      await this.ensureRegions(page);
+    } catch (e) { this.notify({ kind: "error", text: message(e) }); }
+  }
+
+  // ── 読む範囲 ──
+  /** 「白地だけ」のとき、まだ探していなければ探す。手で直した範囲は上書きしない */
+  async ensureRegions(page: Page): Promise<void> {
+    const { regionMode, whiteTolerance } = this.store.settings;
+    if (regionMode !== "white") return;
+    const key = `white:${whiteTolerance}`;
+    if (page.regionKey !== key) {
+      page.regionKey = key;
+      this.searching.set(page, this.searchWhite(page, key, whiteTolerance));
+    }
+    // 表示のために探している最中に読み取りが始まっても、見つかるまで待つ
+    await this.searching.get(page);
+  }
+
+  private async searchWhite(page: Page, key: string, whiteTolerance: number): Promise<void> {
+    try {
+      const found = await this.backend.findWhite(page.docId, page.index, whiteTolerance);
+      // 探している間に設定が変わっていたら、古い結果は捨てる
+      if (page.regionKey === key) this.store.setRegions(page, found, key);
+    } catch (e) {
+      page.regionKey = "";
+      this.notify({ kind: "error", text: `白地を探せませんでした：${message(e)}` });
+    }
+  }
+
+  copyRegionsToAll(from: Page): void {
+    for (const p of this.store.pages) {
+      if (p === from) continue;
+      const sx = p.width / from.width, sy = p.height / from.height;
+      p.regions = from.regions.map((r) => ({ x: r.x * sx, y: r.y * sy, w: r.w * sx, h: r.h * sy }));
+      p.regionKey = from.regionKey;
+    }
+    this.store.bus.emit("regions");
+    this.notify({ kind: "success", text: `同じ範囲を ${this.store.pages.length - 1} ページに写しました` });
+  }
+
+  // ── 読み取り ──
+  async read(pages: Page[]): Promise<void> {
+    const { store } = this;
+    if (store.job || !pages.length) return;
+    const now = Date.now();
+    const job = (store.job = { current: 0, total: pages.length, page: null as Page | null, stage: "", done: 0, count: 0, startedAt: now, updatedAt: now, cancelling: false });
+    for (const p of pages) p.status = "waiting";
+    const before = pages.map((p) => ({ p, confirmed: p.confirmed, removed: p.removed, result: p.result, resultKey: p.resultKey }));
+    const hadEdits = before.some((b) => Object.keys(b.confirmed).length + b.removed.length > 0);
+    store.bus.emit("job"); store.bus.emit("pages");
+
+    let failed = 0;
+    for (const page of pages) {
+      if (job.cancelling) break;
+      Object.assign(job, { current: job.current + 1, page, stage: "", done: 0, count: 0, updatedAt: Date.now() });
+      page.status = "running"; page.error = "";
+      store.bus.emit("job"); store.bus.emit("pages");
+      if (!(await this.readOne(page))) failed++;
+    }
+    for (const p of pages) if (p.status === "waiting" || p.status === "running") p.status = p.result ? "done" : "new";
+    const cancelled = job.cancelling;
+    const done = pages.filter((p, i) => p.result && p.result !== before[i]!.result).length;
+    store.job = null;
+    store.bus.emit("job"); store.bus.emit("pages"); store.bus.emit("results");
+
+    const seconds = ((Date.now() - now) / 1000).toFixed(1);
+    const check = store.toCheck().length;
+    this.notify({
+      kind: failed ? "error" : cancelled ? "warn" : "success",
+      text: `${cancelled ? "中止しました。" : ""}${done} / ${pages.length} ページを読み取りました（${seconds} 秒）${failed ? `。失敗 ${failed} ページ` : ""}${check ? `。要確認 ${check} 件` : ""}`,
+      detail: pages.filter((p) => p.status === "failed").map((p) => `${p.name}：${p.error}`).join("\n"),
+      ...(hadEdits && done ? { action: { label: "前の結果に戻す", run: () => {
+        for (const b of before) if (b.result) Object.assign(b.p, { confirmed: b.confirmed, removed: b.removed, result: b.result, resultKey: b.resultKey, status: "done" });
+        store.bus.emit("pages"); store.bus.emit("results");
+      } } } : {}),
+    });
+  }
+
+  private async readOne(page: Page): Promise<boolean> {
+    const { store } = this;
+    const { engine, quality, regionMode, detectSize, embedded } = store.settings;
+    const settings = { engine, quality, regionMode, detectSize, embedded };
+    const entry = { at: new Date().toLocaleString("ja-JP"), name: page.name, page: page.index + 1, settings };
+    this.runningJob = this.jobId++;
+    try {
+      await this.ensureRegions(page);
+      if (store.job?.cancelling) throw new Error(CANCELLED);
+      const key = store.optionsKey(page);
+      const result = await this.backend.recognize(this.runningJob, page.docId, page.index, store.options(page), (p) => {
+        if (!store.job) return;
+        Object.assign(store.job, { stage: p.stage, done: p.done, count: p.total, updatedAt: Date.now() });
+        store.bus.emit("job");
+      });
+      Object.assign(page, { result, resultKey: key, status: "done", confirmed: {}, removed: [] });
+      if (store.current === page) store.select(null);
+      this.history.add({ ...entry, metrics: result.metrics, outcome: "完了" });
+      store.bus.emit("results"); store.bus.emit("pages");
+      return true;
+    } catch (e) {
+      if (message(e) === CANCELLED) return true;
+      Object.assign(page, { status: "failed", error: message(e) });
+      this.history.add({ ...entry, metrics: EMPTY_METRICS, outcome: "失敗", error: message(e) });
+      store.bus.emit("pages"); store.bus.emit("results");
+      return false;
+    }
+  }
+
+  cancel(): void {
+    if (!this.store.job) return;
+    this.store.job.cancelling = true;
+    this.store.bus.emit("job");
+    void this.backend.cancel(this.runningJob);
+  }
+
+  async benchmark(): Promise<void> {
+    const status = this.store.status;
+    if (!status) return;
+    try {
+      status.benchmark = await this.backend.benchmark();
+      this.store.bus.emit("status");
+    } catch (e) { this.notify({ kind: "warn", text: message(e) }); }
+  }
+
+  // ── 確認と修正 ──
+  /** 行を確定する。直してあれば、書き手の癖として覚える */
+  confirmLine(v: LineView, text: string): void {
+    const { store } = this;
+    const fixed = text.trim();
+    if (v.confirmed && fixed === v.text) return;
+    const snapshot = store.dictionary.snapshot();
+    const checkBefore = store.toCheck().length;
+    const corrected = fixed !== v.text && fixed !== "";
+    store.confirm(v.page, v.line.id, fixed);
+    if (!corrected || v.line.source === "embedded") return;
+
+    const learned = learn(store.dictionary, store.settings.writer, v.line.text, fixed);
+    if (!learned.rule && !learned.pairs.length) return;
+    const who = store.settings.writer || "共通";
+    const others = Math.max(0, checkBefore - store.toCheck().length - (v.needsCheck ? 1 : 0));
+    this.notify({
+      kind: "success",
+      text: learned.rule
+        ? `「${v.line.text}」→「${fixed}」を覚えました（${who}）${others ? `。ほかの ${others} 件にも反映しました` : ""}`
+        : `読み違い ${learned.pairs.map(([a, b]) => `${a}→${b}`).join("、")} を覚えました（${who}）`,
+      action: { label: "覚えない", run: () => store.dictionary.restore(snapshot) },
+    });
+  }
+
+  removeLine(v: LineView): void {
+    v.page.removed.push(v.line.id);
+    this.store.select(null);
+    this.store.bus.emit("results");
+    this.notify({ kind: "info", text: `「${v.text}」を除きました`, action: { label: "元に戻す", run: () => { v.page.removed = v.page.removed.filter((i) => i !== v.line.id); this.store.bus.emit("results"); } } });
+  }
+
+  /** 次の要確認へ。今の行より後ろを先に探し、なければ先頭に戻る */
+  nextCheck(): LineView | null {
+    const { store } = this;
+    const list = store.toCheck();
+    const pos = (v: LineView) => store.pages.indexOf(v.page) * 1e6 + v.line.id;
+    const here = store.current ? store.pages.indexOf(store.current) * 1e6 + (store.selectedLine ?? -1) : -1;
+    const next = list.find((v) => pos(v) > here) ?? list[0] ?? null;
+    if (next) { store.show(next.page.key); store.select(next.line.id); }
+    return next;
+  }
+
+  async saveFile(name: string, text: string): Promise<void> {
+    try {
+      const where = await this.backend.save(name, text);
+      if (where) this.notify({ kind: "success", text: `保存しました：${where}` });
+    } catch (e) { this.notify({ kind: "error", text: message(e) }); }
+  }
+}

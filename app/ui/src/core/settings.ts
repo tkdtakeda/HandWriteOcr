@@ -1,0 +1,38 @@
+import type { DeviceChoice, EmbeddedMode, EngineMode, Quality } from "./types.ts";
+
+export type RegionMode = "all" | "white" | "manual";
+export type Density = "compact" | "standard" | "comfortable";
+
+export interface Settings {
+  device: DeviceChoice;
+  engine: EngineMode;
+  quality: Quality;
+  embedded: EmbeddedMode;
+  detectSize: number;
+  regionMode: RegionMode;
+  /** 白とみなす幅（0〜1） */
+  whiteTolerance: number;
+  /** これより信頼度が低い行は「写真の汚れなどの可能性」として分ける */
+  noiseLimit: number;
+  writer: string;
+  density: Density;
+  openPanel: string;
+}
+
+export const DEFAULTS: Settings = {
+  device: "auto", engine: "compare", quality: "standard", embedded: "auto", detectSize: 1280,
+  regionMode: "all", whiteTolerance: 0.45, noiseLimit: 0.5, writer: "", density: "standard", openPanel: "",
+};
+
+const PREFIX = "hwocr.";
+
+/** 保存できない環境（容量不足など）でも動作は続ける */
+export function save(key: string, value: unknown): boolean {
+  try { localStorage.setItem(PREFIX + key, JSON.stringify(value)); return true; } catch { return false; }
+}
+export function load<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(PREFIX + key);
+    return raw === null ? fallback : (JSON.parse(raw) as T);
+  } catch { return fallback; }
+}

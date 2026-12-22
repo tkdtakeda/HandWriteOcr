@@ -2,7 +2,7 @@
 //!
 //! ocr-cli [--runtime DIR] [--device auto|gpu|cpu] [--engine compare|fast|printed]
 //!         [--quality standard|high] [--embedded auto|always|never] [--size N]
-//!         [--white] [--repeat N] [--json] [--benchmark] ファイル...
+//!         [--render DIR] [--white] [--repeat N] [--json] [--benchmark] ファイル...
 //! ocr-cli --prepare   手書き用モデルの下ごしらえ（配布物を作るときに 1 回）
 
 use std::path::PathBuf;
@@ -18,6 +18,7 @@ fn main() -> Result<()> {
     let mut opt = serde_json::to_value(OcrOptions::default())?;
     let (mut runtime, mut files) = (PathBuf::from("runtime"), Vec::new());
     let (mut white, mut json, mut bench, mut prepare, mut repeat) = (false, false, false, false, 1);
+    let mut render: Option<PathBuf> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().with_context(|| format!("{a} の値がありません"));
@@ -25,6 +26,7 @@ fn main() -> Result<()> {
             "--runtime" => runtime = value()?.into(),
             "--device" | "--engine" | "--quality" | "--embedded" => opt[&a[2..]] = value()?.into(),
             "--size" => opt["detectSize"] = value()?.parse::<u32>()?.into(),
+            "--render" => render = Some(value()?.into()),
             "--repeat" => repeat = value()?.parse()?,
             "--white" => white = true,
             "--json" => json = true,
@@ -68,6 +70,10 @@ fn main() -> Result<()> {
                     &o,
                     &Job { cancel: &AtomicBool::new(false), progress: &|_| {} },
                 )?;
+                if let Some(dir) = &render {
+                    let stem = f.file_stem().unwrap_or_default().to_string_lossy();
+                    image.save(dir.join(format!("{stem}-{}.jpg", i + 1)))?;
+                }
                 if json {
                     all.push(serde_json::json!({
                         "file": f.file_name().map(|n| n.to_string_lossy()), "page": i,

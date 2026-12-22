@@ -6,8 +6,9 @@ use std::time::Instant;
 
 use anyhow::{anyhow, bail, Context, Result};
 use ort::environment::Environment;
+#[cfg(not(all(windows, feature = "software-gpu")))]
 use ort::ep;
-use ort::session::builder::GraphOptimizationLevel;
+use ort::session::builder::{GraphOptimizationLevel, SessionBuilder};
 use ort::session::Session;
 use ort::value::Tensor;
 use rayon::prelude::*;
@@ -80,7 +81,9 @@ pub fn gpu_names() -> Vec<String> {
         while let Ok(adapter) = factory.EnumAdapters1(i) {
             i += 1;
             if let Ok(d) = adapter.GetDesc1() {
-                if d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0 {
+                // 0x1414:0x8c は「Microsoft Basic Render Driver」。GPU がないときの代役で、速くならない
+                let stand_in = d.VendorId == 0x1414 && d.DeviceId == 0x8c;
+                if d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0 && !stand_in {
                     let end = d.Description.iter().position(|&c| c == 0).unwrap_or(d.Description.len());
                     names.push(String::from_utf16_lossy(&d.Description[..end]));
                 }
@@ -100,6 +103,17 @@ pub fn cpu_cores() -> usize {
     if logical > 4 { logical / 2 } else { logical }
 }
 
+#[cfg(all(windows, feature = "software-gpu"))]
+fn attach_gpu(mut b: SessionBuilder) -> std::result::Result<SessionBuilder, String> {
+    crate::software_gpu::attach(&mut b).map_err(|e| format!("{e:#}"))?;
+    Ok(b)
+}
+#[cfg(not(all(windows, feature = "software-gpu")))]
+fn attach_gpu(b: SessionBuilder) -> std::result::Result<SessionBuilder, String> {
+    b.with_execution_providers([ep::DirectML::default().with_device_id(0).build().error_on_failure()])
+        .map_err(|e| e.to_string())
+}
+
 fn open_session(path: &Path, device: Device, threads: usize) -> Result<Session> {
     let env = ENVIRONMENT.get().context("ONNX Runtime が準備されていません")?;
     let build = || -> std::result::Result<Session, String> {
@@ -114,9 +128,8 @@ fn open_session(path: &Path, device: Device, threads: usize) -> Result<Session> 
                 .with_memory_pattern(false)
                 .map_err(|e| s(&e))?
                 .with_parallel_execution(false)
-                .map_err(|e| s(&e))?
-                .with_execution_providers([ep::DirectML::default().with_device_id(0).build().error_on_failure()])
-                .map_err(|e| s(&e))?,
+                .map_err(|e| s(&e))
+                .and_then(attach_gpu)?,
             Device::Cpu => b
                 .with_intra_threads(threads)
                 .map_err(|e| s(&e))?
