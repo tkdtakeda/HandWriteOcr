@@ -24,7 +24,7 @@ export function measure(lines: LineView[]): Accuracy {
   const misreads = new Map<string, number>();
   for (const { line, text, confirmed } of lines) {
     const truth = squash(text);
-    if (!confirmed || !truth || line.source === "embedded") continue;
+    if (!confirmed || !truth || line.source === "embedded" || line.source === "typed") continue;
     const read = squash(line.text);
     const { pairs, distance } = align([...read], [...truth]);
     for (const s of [result.total, (result.bySource[line.source] ??= empty())]) {

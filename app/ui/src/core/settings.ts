@@ -1,4 +1,4 @@
-import type { DeviceChoice, EmbeddedMode, EngineMode, Quality } from "./types.ts";
+import type { DeviceChoice, Direction, EmbeddedMode, EngineMode, Quality } from "./types.ts";
 
 export type RegionMode = "all" | "white" | "manual";
 export type Density = "compact" | "standard" | "comfortable";
@@ -9,6 +9,7 @@ export interface Settings {
   quality: Quality;
   embedded: EmbeddedMode;
   detectSize: number;
+  direction: Direction;
   regionMode: RegionMode;
   /** 白とみなす幅（0〜1） */
   whiteTolerance: number;
@@ -19,11 +20,13 @@ export interface Settings {
   /** 読み取り結果と修正をこの PC に残すか */
   keepResults: boolean;
   openPanel: string;
+  /** 新しく読み込むファイルに使う様式の名前。空なら使わない */
+  autoTemplate: string;
 }
 
 export const DEFAULTS: Settings = {
-  device: "auto", engine: "compare", quality: "standard", embedded: "auto", detectSize: 1280,
-  regionMode: "all", whiteTolerance: 0.45, noiseLimit: 0.5, writer: "", density: "standard", keepResults: true, openPanel: "",
+  device: "auto", engine: "compare", quality: "standard", embedded: "auto", detectSize: 1280, direction: "auto",
+  regionMode: "all", whiteTolerance: 0.45, noiseLimit: 0.5, writer: "", density: "standard", keepResults: true, openPanel: "", autoTemplate: "",
 };
 
 const PREFIX = "hwocr.";

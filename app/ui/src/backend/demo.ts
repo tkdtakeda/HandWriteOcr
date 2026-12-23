@@ -46,8 +46,8 @@ export class DemoBackend implements Backend {
     return structuredClone({ ...result, lines, metrics: { ...(options.regions.length ? whiteMetrics : result.metrics), lineCount: lines.length } });
   };
   cancel: Backend["cancel"] = async (job) => { this.cancelled.add(job); };
-  save: Backend["save"] = async (name, text) => {
-    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  save: Backend["save"] = async (name, data) => {
+    const url = URL.createObjectURL(new Blob([data]));
     const a = Object.assign(document.createElement("a"), { href: url, download: name });
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);

@@ -15,11 +15,13 @@ import { h, icon } from "./core/dom.ts";
 import { IndexedDbRecords, Keeper } from "./core/keeper.ts";
 import { Store } from "./core/store.ts";
 import { History } from "./metrics/history.ts";
+import { Templates } from "./templates/templates.ts";
 import type { Context } from "./ui/context.ts";
 import { createManual } from "./ui/manual.ts";
 import "./ui/panel-files.ts";
 import "./ui/panel-reading.ts";
 import "./ui/panel-dictionary.ts";
+import "./ui/panel-templates.ts";
 import "./ui/panel-search.ts";
 import "./ui/panel-timing.ts";
 import { samplesPanel } from "./ui/panel-files.ts";
@@ -37,7 +39,8 @@ const store = new Store();
 const history = new History(() => store.bus.emit("history"));
 const notify = createToasts(byId("toasts"));
 const keeper = new Keeper(store, new IndexedDbRecords());
-const actions = new Actions(store, backend, history, keeper, notify);
+const templates = new Templates(() => store.bus.emit("templates"));
+const actions = new Actions(store, backend, history, keeper, templates, notify);
 
 // ── ファイルの入口（選択・ドロップ・貼り付け） ──
 const picker = h("input", { type: "file", multiple: true, hidden: true, accept: "image/png,image/jpeg,image/bmp,image/gif,image/tiff,image/webp,application/pdf,.pdf,.tif,.tiff" });
@@ -74,7 +77,7 @@ window.addEventListener("keydown", (e) => {
 // ── 画面の組み立て ──
 samplesPanel();
 displayPanel();
-const context: Context = { store, actions, backend, history, keeper, notify, pickFiles: () => picker.click(), focusLine: () => {} };
+const context: Context = { store, actions, backend, history, keeper, templates, notify, pickFiles: () => picker.click(), focusLine: () => {} };
 createTopbar(byId("topbar"), context);
 createPanels(byId("rail"), byId("side"), context, createManual());
 createViewer(byId("viewer"), context);

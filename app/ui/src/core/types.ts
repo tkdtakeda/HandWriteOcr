@@ -1,10 +1,14 @@
 // Rust 側（crates/ocr-core/src/types.rs）と同じ形のデータ
 
 export interface Rect { x: number; y: number; w: number; h: number }
-export type TextSource = "embedded" | "printed" | "handwriting";
+/** 読む範囲。名前を付けると、出力で 1 つの項目になる */
+export interface Region extends Rect { name?: string }
+/** typed は、空いている欄に利用者が入れた文字 */
+export type TextSource = "embedded" | "printed" | "handwriting" | "typed";
 export type DeviceChoice = "auto" | "gpu" | "cpu";
 export type EngineMode = "compare" | "fast" | "printed";
 export type Quality = "standard" | "high";
+export type Direction = "auto" | "horizontal" | "vertical";
 export type EmbeddedMode = "auto" | "always" | "never";
 
 export interface CharResult { ch: string; conf: number; alt?: string[] }
@@ -28,7 +32,7 @@ export interface Metrics {
 export interface PageResult { lines: TextLine[]; metrics: Metrics; notes: string[] }
 export interface OcrOptions {
   device: DeviceChoice; engine: EngineMode; quality: Quality; embedded: EmbeddedMode;
-  detectSize: number; regions: Rect[];
+  detectSize: number; regions: Rect[]; direction: Direction;
 }
 export interface Progress { stage: string; done: number; total: number }
 export interface Benchmark {

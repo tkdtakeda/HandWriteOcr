@@ -23,7 +23,7 @@ export const squash = (s: string): string => s.normalize("NFKC").replace(/\s+/g,
 
 export function correct(line: TextLine, dict: Dictionary, writer: string): Correction {
   // PDF に埋め込まれた文字は正確なので触らない
-  if (line.source === "embedded") return { text: line.text, changes: [], suggestions: [] };
+  if (line.source === "embedded" || line.source === "typed") return { text: line.text, changes: [], suggestions: [] };
 
   const rules = dict.rulesFor(writer);
   const raw = squash(line.text);

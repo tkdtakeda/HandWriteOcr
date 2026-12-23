@@ -7,10 +7,16 @@ import type { Notify } from "../ui/toast.ts";
 import { takenAt } from "./exif.ts";
 import { fileHash, type Keeper } from "./keeper.ts";
 import { SAMPLES } from "./samples.ts";
+import { fit, type Template, type Templates } from "../templates/templates.ts";
+import { turn, type TableLayout } from "../table/layout.ts";
 import type { LineView, Page, Store } from "./store.ts";
 import type { Metrics } from "./types.ts";
 
+/** 修正のない状態 */
+const noEdits = () => ({ confirmed: {}, removed: [], added: [] });
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+/** 読み取った行の番号と重ならないよう、手で足した行はここから数える */
+const TYPED_ID = 1_000_000;
 const EMPTY_METRICS: Metrics = {
   modelLoadMs: 0, prepareMs: 0, embeddedMs: 0, detectMs: 0, printedMs: 0, handwritingMs: 0, totalMs: 0, pageWidth: 0, pageHeight: 0,
   areaRatio: 0, regionCount: 0, lineCount: 0, embeddedLines: 0, handwritingLines: 0, detectSize: 0, device: "", deviceNote: null,
@@ -24,10 +30,11 @@ export class Actions {
   private readonly backend: Backend;
   private readonly history: History;
   private readonly keeper: Keeper;
+  private readonly templates: Templates;
   private readonly notify: Notify;
 
-  constructor(store: Store, backend: Backend, history: History, keeper: Keeper, notify: Notify) {
-    this.store = store; this.backend = backend; this.history = history; this.keeper = keeper; this.notify = notify;
+  constructor(store: Store, backend: Backend, history: History, keeper: Keeper, templates: Templates, notify: Notify) {
+    this.store = store; this.backend = backend; this.history = history; this.keeper = keeper; this.templates = templates; this.notify = notify;
   }
 
   // ── ファイル ──
@@ -56,10 +63,12 @@ export class Actions {
     const saved = await this.keeper.find(hash, opened.pages.length);
     // 前回回したページは同じ向きにしてから、範囲と結果を戻す
     for (const [i, s] of saved.entries()) for (let n = 0; n < (s?.turns ?? 0); n++) await this.backend.rotate(opened.id, i);
+    const template = this.templates.find(this.store.settings.autoTemplate);
+    if (template && saved.some((s) => !s)) this.store.set(template.reading);
     const common = { docId: opened.id, name: file.name || "貼り付けた画像", pageCount: opened.pages.length, isPdf: opened.isPdf, isSample: false, fileHash: hash, takenAt: takenAt(bytes) };
     return this.store.addPages(opened.pages.map((p, index) => {
       const s = saved[index];
-      return { ...common, ...p, index, ...(s ? { ...s, status: "done" as const, restored: true } : {}) };
+      return { ...common, ...p, index, ...(s ? { ...s, status: "done" as const, restored: true } : template ? fit(template, p) : {}) };
     }));
   }
 
@@ -67,7 +76,7 @@ export class Actions {
     // 引き継いだ後に読み直したページは、もう前回の結果ではないので触らない
     const old = pages.filter((p) => p.restored && p.status === "done");
     await this.keeper.forget(old);
-    for (const p of old) Object.assign(p, { result: null, resultKey: "", status: "new", confirmed: {}, removed: [], restored: false });
+    for (const p of old) Object.assign(p, { result: null, resultKey: "", status: "new", ...noEdits(), restored: false });
     this.store.select(null);
     this.store.bus.emit("pages"); this.store.bus.emit("results");
   }
@@ -111,7 +120,7 @@ export class Actions {
     try {
       const info = await this.backend.rotate(page.docId, page.index);
       const hadResult = page.result !== null;
-      Object.assign(page, { ...info, turns: (page.turns + 1) % 4, regions: [], regionKey: "", result: null, status: "new", confirmed: {}, removed: [], restored: false });
+      Object.assign(page, { ...info, turns: (page.turns + 1) % 4, regions: [], regionKey: "", result: null, status: "new", ...noEdits(), table: null, asTable: null, restored: false });
       this.store.selectedLine = null;
       const { bus } = this.store;
       bus.emit("view"); bus.emit("pages"); bus.emit("results"); bus.emit("regions");
@@ -145,11 +154,26 @@ export class Actions {
     }
   }
 
+  applyTemplate(t: Template, pages: Page[]): void {
+    const { store } = this;
+    const before = pages.map((p) => ({ p, old: { regions: p.regions, regionKey: p.regionKey, table: p.table, asTable: p.asTable } }));
+    const settings = { ...store.settings };
+    const refresh = () => { store.bus.emit("regions"); store.bus.emit("results"); store.bus.emit("pages"); };
+    for (const p of pages) Object.assign(p, fit(t, p));
+    store.set(t.reading);
+    refresh();
+    const stale = pages.filter((p) => store.isStale(p)).length;
+    this.notify({
+      kind: "success", text: `様式「${t.name}」を ${pages.length} ページに使いました${stale ? `。範囲か読み方が変わった ${stale} ページは、読み直すと反映されます` : ""}`,
+      action: { label: "元に戻す", run: () => { for (const b of before) Object.assign(b.p, b.old); store.set(settings); refresh(); } },
+    });
+  }
+
   copyRegionsToAll(from: Page): void {
     for (const p of this.store.pages) {
       if (p === from) continue;
       const sx = p.width / from.width, sy = p.height / from.height;
-      p.regions = from.regions.map((r) => ({ x: r.x * sx, y: r.y * sy, w: r.w * sx, h: r.h * sy }));
+      p.regions = from.regions.map((r) => ({ ...r, x: r.x * sx, y: r.y * sy, w: r.w * sx, h: r.h * sy }));
       p.regionKey = from.regionKey;
     }
     this.store.bus.emit("regions");
@@ -163,8 +187,8 @@ export class Actions {
     const now = Date.now();
     const job = (store.job = { current: 0, total: pages.length, page: null as Page | null, stage: "", done: 0, count: 0, startedAt: now, updatedAt: now, cancelling: false });
     for (const p of pages) p.status = "waiting";
-    const before = pages.map((p) => ({ p, confirmed: p.confirmed, removed: p.removed, result: p.result, resultKey: p.resultKey }));
-    const hadEdits = before.some((b) => Object.keys(b.confirmed).length + b.removed.length > 0);
+    const before = pages.map((p) => ({ p, confirmed: p.confirmed, removed: p.removed, added: p.added, result: p.result, resultKey: p.resultKey }));
+    const hadEdits = before.some((b) => Object.keys(b.confirmed).length + b.removed.length + b.added.length > 0);
     store.bus.emit("job"); store.bus.emit("pages");
 
     let failed = 0;
@@ -188,7 +212,7 @@ export class Actions {
       text: `${cancelled ? "中止しました。" : ""}${done} / ${pages.length} ページを読み取りました（${seconds} 秒）${failed ? `。失敗 ${failed} ページ` : ""}${check ? `。要確認 ${check} 件` : ""}`,
       detail: pages.filter((p) => p.status === "failed").map((p) => `${p.name}：${p.error}`).join("\n"),
       ...(hadEdits && done ? { action: { label: "前の結果に戻す", run: () => {
-        for (const b of before) if (b.result) Object.assign(b.p, { confirmed: b.confirmed, removed: b.removed, result: b.result, resultKey: b.resultKey, status: "done" });
+        for (const b of before) if (b.result) Object.assign(b.p, { confirmed: b.confirmed, removed: b.removed, added: b.added, result: b.result, resultKey: b.resultKey, status: "done" });
         store.bus.emit("pages"); store.bus.emit("results");
       } } } : {}),
     });
@@ -209,7 +233,7 @@ export class Actions {
         Object.assign(store.job, { stage: p.stage, done: p.done, count: p.total, updatedAt: Date.now() });
         store.bus.emit("job");
       });
-      Object.assign(page, { result, resultKey: key, status: "done", confirmed: {}, removed: [], restored: false });
+      Object.assign(page, { result, resultKey: key, status: "done", ...noEdits(), restored: false });
       if (store.current === page) store.select(null);
       this.history.add({ ...entry, metrics: result.metrics, outcome: "完了" });
       store.bus.emit("results"); store.bus.emit("pages");
@@ -239,6 +263,32 @@ export class Actions {
     } catch (e) { this.notify({ kind: "warn", text: message(e) }); }
   }
 
+  // ── 表 ──
+  setTable(page: Page, table: TableLayout | null): void {
+    if (!table && page.table) {
+      const old = page.table;
+      this.notify({ kind: "info", text: "表の線を自動に戻しました", action: { label: "元に戻す", run: () => this.store.setTable(page, old) } });
+    }
+    this.store.setTable(page, table);
+  }
+
+  /** 読めなかった欄に、利用者が文字を足す。ほかの行と同じように直したり除いたりできる */
+  typeCell(page: Page, t: TableLayout, row: number, col: number, text: string): void {
+    const value = text.trim();
+    if (!value) return;
+    const [x0, x1] = [t.cols[col]! * page.width, t.cols[col + 1]! * page.width], [y0, y1] = [t.rows[row]! * page.height, t.rows[row + 1]! * page.height];
+    // 線の上に重ならないよう、欄より少し小さい枠にする
+    const [mx, my] = [(x1 - x0) * 0.2, (y1 - y0) * 0.2];
+    const quad = [[x0 + mx, y0 + my], [x1 - mx, y0 + my], [x1 - mx, y1 - my], [x0 + mx, y1 - my]].map(([x, y]) => turn(page, t.angle, x!, y!));
+    const [xs, ys] = [quad.map((p) => p[0]), quad.map((p) => p[1])];
+    const [x, y] = [Math.min(...xs), Math.min(...ys)];
+    const id = Math.max(TYPED_ID, ...page.added.map((l) => l.id + 1));
+    page.added = [...page.added, { id, text: value, confidence: 1, source: "typed", rect: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }, quad }];
+    page.confirmed[id] = value;
+    this.store.selectedCell = null; this.store.selectedLine = id;
+    this.store.bus.emit("results");
+  }
+
   // ── 確認と修正 ──
   /** 行を確定する。直してあれば、書き手の癖として覚える */
   confirmLine(v: LineView, text: string): void {
@@ -249,7 +299,7 @@ export class Actions {
     const checkBefore = store.toCheck().length;
     const corrected = fixed !== v.text && fixed !== "";
     store.confirm(v.page, v.line.id, fixed);
-    if (!corrected || v.line.source === "embedded") return;
+    if (!corrected || v.line.source === "embedded" || v.line.source === "typed") return;
 
     const learned = learn(store.dictionary, store.settings.writer, v.line.text, fixed);
     if (!learned.rule && !learned.pairs.length) return;
@@ -282,9 +332,9 @@ export class Actions {
     return next;
   }
 
-  async saveFile(name: string, text: string): Promise<void> {
+  async saveFile(name: string, data: string | Uint8Array<ArrayBuffer>): Promise<void> {
     try {
-      const where = await this.backend.save(name, text);
+      const where = await this.backend.save(name, data);
       if (where) this.notify({ kind: "success", text: `保存しました：${where}` });
     } catch (e) { this.notify({ kind: "error", text: message(e) }); }
   }

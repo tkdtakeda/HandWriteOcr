@@ -110,6 +110,16 @@ fn gpu_reads_the_same_text_as_cpu() {
 }
 
 #[test]
+fn vertical_writing_is_ordered_from_the_right() {
+    let Some(e) = engine() else { return };
+    let texts = |file, opt: &OcrOptions| read(e, file, 0, opt, false).unwrap().lines.into_iter().map(|l| l.text).collect::<Vec<_>>();
+    let photo = ["点検のお願い", "配管の汚れを確認", "して下さい", "倉庫の鍵は受付へ"];
+    assert_eq!(texts("photo-vertical.jpg", &cpu()), photo);
+    assert_eq!(texts("photo-vertical.jpg", &OcrOptions { direction: Direction::Vertical, ..cpu() }), photo);
+    assert_eq!(texts("vertical.pdf", &cpu())[..2], ["設備点検のご案内", "来週の月曜日に点検を行います"]);
+}
+
+#[test]
 fn cancel_stops_with_a_clear_message() {
     let Some(e) = engine() else { return };
     assert_eq!(read(e, "photo-notes.jpg", 0, &cpu(), true).unwrap_err().to_string(), CANCELLED);

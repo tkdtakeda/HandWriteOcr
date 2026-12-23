@@ -18,6 +18,8 @@ export interface Events {
   status: void;
   /** 残してある前回の結果の数や状態が変わった */
   kept: void;
+  /** 保存した様式が変わった */
+  templates: void;
 }
 
 type Handler<K extends keyof Events> = (payload: Events[K]) => void;

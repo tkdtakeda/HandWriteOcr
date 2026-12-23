@@ -131,5 +131,66 @@ def pdfs():
     c.save()
 
 
+def tables():
+    """傾いた写真の中の手書きの表。空欄を 1 つ含む"""
+    img = surface(2000, 1500, (96, 104, 92), 6)
+    rows = [("品名", "数量", "場所", "状態"), ("軸受", "12", "A棚", "良好"), ("ベルト", "8", "B棚", "汚れ"), ("パッキン", "150", "", "良好"), ("ボルト", "36", "C棚", "サビ")]
+    xs, row_h = [40, 380, 600, 860, 1160], 118
+    n = Image.new("RGBA", (1200, 740), (248, 247, 242, 255))
+    d, r = ImageDraw.Draw(n), random.Random(61)
+    handwrite(d, (44, 22), "棚おろしメモ", HAND[2], 58, (28, 32, 70), r)
+    for y, row in enumerate(rows):
+        for x0, x1, t in zip(xs, xs[1:], row):
+            top = 116 + y * row_h
+            d.rectangle((x0, top, x1, top + row_h), outline=(120, 124, 130), width=3)
+            handwrite(d, (x0 + 26, top + 24), t, HAND[2], 60, (28, 32, 70), r)
+    n = n.rotate(2.5, expand=True, resample=Image.BICUBIC)
+    img.paste(n, (380, 340), n)
+    finish(img, "photo-table.jpg")
+
+
+def sheets():
+    """同じ様式に手書きした 3 枚。様式の使い回しを試すため、項目の位置はそろえる"""
+    c = canvas.Canvas(os.path.join(OUT, "form-sheets.pdf"), pagesize=(595, 420), invariant=1)
+    c.setTitle("点検票 3 枚（サンプル）")
+    for page, values in enumerate([("A-105", "汚れあり 清掃ずみ", "田中"), ("B-201", "異常なし", "佐藤"), ("C-330", "サビ 要塗装", "鈴木")]):
+        im = Image.new("RGB", (1488, 1050), (251, 250, 247)); d = ImageDraw.Draw(im)
+        d.text((90, 70), "点検票", font=font("BIZUDGothic-Regular", 60), fill=(30, 30, 30))
+        r = random.Random(70 + page)
+        for i, (label, v) in enumerate(zip(("品番", "内容", "担当"), values)):
+            y = 230 + i * 230
+            d.rectangle((90, y, 1390, y + 170), outline=(60, 60, 60), width=3); d.line((370, y, 370, y + 170), fill=(60, 60, 60), width=3)
+            d.text((140, y + 60), label, font=font("BIZUDGothic-Regular", 46), fill=(30, 30, 30))
+            handwrite(d, (430, y + 38), v, HAND[1 + page % 2], 78, (30, 40, 110), r)
+        b = io.BytesIO(); im.filter(ImageFilter.GaussianBlur(.6)).save(b, "JPEG", quality=85)
+        c.drawImage(ImageReader(b), 0, 0, 595, 420); c.showPage()
+    c.save()
+
+
+def verticals():
+    """縦書き：手書きの写真と、文字が埋め込まれた PDF"""
+    img = surface(1500, 1800, (120, 96, 80), 8)
+    n = Image.new("RGBA", (900, 1240), (249, 247, 240, 255)); d = ImageDraw.Draw(n); r = random.Random(81)
+    for i, line in enumerate(["点検のお願い", "配管の汚れを確認", "して下さい", "倉庫の鍵は受付へ"]):
+        x, y = 720 - i * 200, 80
+        for ch in line:
+            s = int(96 * r.uniform(.94, 1.06)); f = font(HAND[2], s)
+            d.text((x + r.uniform(-4, 4), y), ch, font=f, fill=(28, 32, 70)); y += s * 1.12
+    n = n.rotate(-1.5, expand=True, resample=Image.BICUBIC)
+    img.paste(n, (290, 270), n)
+    finish(img, "photo-vertical.jpg")
+
+    c = canvas.Canvas(os.path.join(OUT, "vertical.pdf"), pagesize=(420, 595), invariant=1)
+    c.setTitle("縦書きの案内（サンプル）")
+    for i, line in enumerate(["設備点検のご案内", "来週の月曜日に点検を行います", "通路の荷物を片付けて下さい", "ご協力をお願いします"]):
+        c.setFont("G", 20 if i == 0 else 15)
+        for k, ch in enumerate(line):
+            c.drawString(340 - i * 48, 530 - k * (24 if i == 0 else 18), ch)
+    c.save()
+
+
 photos()
 pdfs()
+tables()
+sheets()
+verticals()

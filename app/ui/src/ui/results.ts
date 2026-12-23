@@ -1,6 +1,8 @@
 import { h, icon } from "../core/dom.ts";
 import type { LineView, Page } from "../core/store.ts";
 import { allFormats, pageTitle, plainText, type PageLines } from "../output/formats.ts";
+import { matrix, toTsv } from "../table/grid.ts";
+import { tableView } from "./table-view.ts";
 import { wordsIn } from "../reading/search.ts";
 import type { Context } from "./context.ts";
 import { pageImage } from "./viewer.ts";
@@ -9,20 +11,36 @@ const SOURCE = {
   embedded: { icon: "file-pdf", label: "PDF の文字" },
   printed: { icon: "font", label: "活字用で読んだ" },
   handwriting: { icon: "pen", label: "手書き用で読んだ" },
+  typed: { icon: "keyboard", label: "手で入力" },
 };
+
+/** 名前を付けた範囲ごとに、中の文字をつなぐ */
+function fieldsOf(page: Page, lines: LineView[]): [string, string][] {
+  const center = (v: LineView) => [v.line.rect.x + v.line.rect.w / 2, v.line.rect.y + v.line.rect.h / 2] as const;
+  return page.regions.flatMap((r) => (r.name ? [[r.name, lines.filter((v) => { const [x, y] = center(v); return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h; }).map((v) => v.text).join("\n")]] : []));
+}
 
 /** 出力や検索の対象になる行 */
 export function collect({ store }: Context, pages: Page[]): PageLines[] {
   const words = store.dictionary.wordsFor(store.settings.writer);
   return pages.filter((p) => p.result)
-    .map((page) => { const lines = store.lines(page).filter((l) => !l.noise); return { page, lines, words: wordsIn(lines, words) }; })
+    .map((page) => { const lines = store.lines(page).filter((l) => !l.noise); const grid = store.showsTable(page) ? store.grid(page) : null;
+      return { page, lines, words: wordsIn(lines, words), table: grid && { rows: matrix(grid), header: store.tableOf(page)!.layout.header }, fields: fieldsOf(page, lines) };
+    })
     .filter((p) => p.lines.length);
 }
 
 export async function copyResults(ctx: Context, pages: Page[]): Promise<void> {
   const data = collect(ctx, pages);
   if (!data.length) { ctx.notify({ kind: "warn", text: "コピーできる文字がありません" }); return; }
+  // 1 ページだけの表は、Excel に貼るとそのままマス目に入る形にする
+  const table = data.length === 1 ? data[0]!.table : null;
   try {
+    if (table) {
+      await navigator.clipboard.writeText(toTsv(table.rows));
+      ctx.notify({ kind: "success", text: `${table.rows.length} 行 ${table.rows[0]?.length ?? 0} 列の表をコピーしました。Excel に貼り付けられます` });
+      return;
+    }
     await navigator.clipboard.writeText(plainText(data));
     ctx.notify({ kind: "success", text: `${data.length} ページ・${data.reduce((n, p) => n + p.lines.length, 0)} 行をコピーしました` });
   } catch { ctx.notify({ kind: "error", text: "コピーできませんでした。テキストで保存してください" }); }
@@ -42,10 +60,14 @@ export function createResults(root: HTMLElement, ctx: Context): void {
     const p = store.current;
     const lines = p ? store.lines(p) : [];
     const check = lines.filter((l) => l.needsCheck).length;
-    const tab = (on: boolean, label: string, count: number, value: boolean) =>
-      h("button", { class: "tab", "aria-pressed": String(on), onclick: () => { store.onlyCheck = value; render(); } }, `${label} ${count}`);
+    const grid = p ? store.grid(p) : null;
+    const asTable = Boolean(p && grid && store.showsTable(p));
+    const tab = (on: boolean, label: string, run: () => void) => h("button", { class: "tab", "aria-pressed": String(on), onclick: () => { run(); store.bus.emit("results"); } }, label);
     head.replaceChildren(
-      h("div", { class: "tabs" }, tab(!store.onlyCheck, "すべて", lines.filter((l) => !l.noise).length, false), tab(store.onlyCheck, "要確認", check, true)),
+      h("div", { class: "tabs" }, 
+        tab(!store.onlyCheck && !asTable, `すべて ${lines.filter((l) => !l.noise).length}`, () => { store.onlyCheck = false; if (p?.result) p.asTable = false; }),
+        tab(store.onlyCheck, `要確認 ${check}`, () => { store.onlyCheck = true; }),
+        grid ? tab(!store.onlyCheck && asTable, `表 ${grid.cells.length}×${grid.cells[0]!.length}`, () => { store.onlyCheck = false; p!.asTable = true; }) : null),
       writerSelect());
   };
   const writerSelect = () => {
@@ -75,11 +97,12 @@ export function createResults(root: HTMLElement, ctx: Context): void {
     // 欄を離れただけのときも、書き換えた内容は失わない
     input.addEventListener("change", () => { if (input.isConnected && input.value !== v.text) actions.confirmLine(v, input.value); });
     const move = (d: number) => {
-      const inputs = [...list.querySelectorAll<HTMLInputElement>(".line__input")];
-      inputs[inputs.indexOf(input) + d]?.focus();
+      const ids = order();
+      const id = ids[ids.indexOf(v.line.id) + d];
+      if (id !== undefined) { store.select(id); ctx.focusLine(); }
     };
     const commit = (text: string) => {
-      const ids = visible().map((l) => l.line.id);
+      const ids = order();
       const nextId = ids[ids.indexOf(v.line.id) + 1];
       const wasCheck = v.needsCheck;
       actions.confirmLine(v, text);
@@ -95,7 +118,7 @@ export function createResults(root: HTMLElement, ctx: Context): void {
       h("div", { class: "line__main" }, input, state,
         h("button", { class: "icon-button line__remove", title: "この行を除く", "aria-label": "この行を除く", onclick: () => actions.removeLine(v) }, icon("trash-can"))),
       h("div", { class: "line__meta" },
-        h("span", { class: "muted" }, icon(src.icon), src.label, v.line.source === "embedded" ? "" : ` ${Math.round(v.line.confidence * 100)}%`),
+        h("span", { class: "muted" }, icon(src.icon), src.label, v.line.source === "embedded" || v.line.source === "typed" ? "" : ` ${Math.round(v.line.confidence * 100)}%`),
         v.correction.changes.length && !v.confirmed
           ? h("span", { class: "changed", title: v.correction.changes.map((c) => c.reason).join("、") }, icon("spell-check"), `読み替え：${v.correction.changes.map((c) => `${c.from}→${c.to}`).join("、")}`,
             h("button", { class: "link", onclick: () => store.confirm(v.page, v.line.id, v.line.text) }, "元に戻す"))
@@ -126,7 +149,7 @@ export function createResults(root: HTMLElement, ctx: Context): void {
     const k = image.naturalWidth / p.width;
     for (const c of list.querySelectorAll<HTMLCanvasElement>(".line__crop")) {
       const id = Number((c.closest("[data-row]") as HTMLElement).dataset.row);
-      const r = p.result?.lines.find((l) => l.id === id)?.rect;
+      const r = [...(p.result?.lines ?? []), ...p.added].find((l) => l.id === id)?.rect;
       if (!r) continue;
       const pad = r.h * 0.12;
       const [sw, sh] = [(r.w + pad * 2) * k, (r.h + pad * 2) * k];
@@ -142,6 +165,14 @@ export function createResults(root: HTMLElement, ctx: Context): void {
     if (!store.current) return [];
     const all = store.lines(store.current).filter((l) => !l.noise);
     return store.onlyCheck ? all.filter((l) => l.needsCheck || l.line.id === store.selectedLine) : all;
+  };
+  const tableMode = (): boolean => Boolean(!store.onlyCheck && store.current?.result && store.showsTable(store.current) && store.tableOf(store.current));
+  /** 前後に移る順番。表では、見えているマス目の順 */
+  const order = (): number[] => {
+    const p = store.current;
+    if (!p || !tableMode()) return visible().map((l) => l.line.id);
+    const grid = store.grid(p)!;
+    return [...new Set([...grid.cells.flat().flatMap((c) => c.parts.map((x) => x.view)), ...grid.outside].map((v) => v.line.id))];
   };
   let noiseOpen = false;
 
@@ -163,7 +194,8 @@ export function createResults(root: HTMLElement, ctx: Context): void {
       if (p.result.metrics.deviceNote) nodes.push(h("div", { class: "banner banner--warn" }, icon("triangle-exclamation"), p.result.metrics.deviceNote));
       for (const n of p.result.notes) nodes.push(h("div", { class: "banner" }, icon("circle-info"), n));
       const rows = visible();
-      if (rows.length) nodes.push(...rows.map(row));
+      if (tableMode()) nodes.push(...tableView(ctx, p, store.tableOf(p)!.layout, store.grid(p)!, { editor: row }));
+      else if (rows.length) nodes.push(...rows.map(row));
       else nodes.push(store.onlyCheck ? message("circle-check", "要確認の行はありません") : message("magnifying-glass", "文字は見つかりませんでした（0 件）", "範囲を広げるか、文字さがしを細かくしてください"));
       const noise = store.lines(p).filter((l) => l.noise);
       if (noise.length) {
@@ -175,14 +207,31 @@ export function createResults(root: HTMLElement, ctx: Context): void {
         nodes.push(d);
       }
     }
+    // 表は横に広いので、結果の欄を広げる
+    const root = document.documentElement;
+    root.dataset.view = tableMode() ? "table" : "list";
+    if (tableMode()) root.style.setProperty("--table-width", `${store.grid(p!)!.cells[0]!.length * 100 + 40}px`);
+    const side = list.querySelector(".grid-scroll")?.scrollLeft ?? 0;
     list.replaceChildren(...nodes.filter((n): n is HTMLElement => n !== null));
     list.scrollTop = top;
+    const scroller = list.querySelector(".grid-scroll");
+    if (scroller) scroller.scrollLeft = side;
     if (keep) {
       const el = list.querySelector<HTMLInputElement>(`[data-line="${keep.id}"]`);
       if (el) { el.focus(); if (el.value === active!.value) el.setSelectionRange(keep.from, keep.to); }
     }
     drawCrops();
   };
+
+  /** よく使う形式だけを表に出し、残りは押したときに出す */
+  const more = (items: HTMLElement[]) => {
+    const d = h("details", { class: "menu" }, h("summary", { class: "button" }, "ほかの形式", icon("chevron-up")), h("div", { class: "menu__items" }, ...items));
+    d.addEventListener("click", (e) => { if ((e.target as Element).closest(".menu__item")) d.open = false; });
+    d.addEventListener("focusout", (e) => { if (!d.contains(e.relatedTarget as Node | null)) d.open = false; });
+    d.addEventListener("keydown", (e) => { if (e.key === "Escape") { d.open = false; d.querySelector("summary")!.focus(); } });
+    return d;
+  };
+  const fill = (el: HTMLElement, ...nodes: (HTMLElement | null)[]) => el.replaceChildren(...nodes.filter((n): n is HTMLElement => n !== null));
 
   const renderFoot = () => {
     const p = store.current;
@@ -195,19 +244,21 @@ export function createResults(root: HTMLElement, ctx: Context): void {
       const base = pages.length === 1 ? pageTitle(pages[0]!).replace(/\.[^.]+$/, "") : f.name ?? "読み取り結果";
       void actions.saveFile(`${base.replace(/[\\/:*?"<>|]/g, "_")}.${f.extension}`, f.build(collect(ctx, pages)));
     };
-    foot.replaceChildren(
-      h("button", { class: "button", disabled: !p?.result, title: p?.result ? "" : "このページはまだ読み取っていません", onclick: () => void copyResults(ctx, [p!]) }, icon("copy"), "このページをコピー"),
-      ...allFormats().map((f) => h("button", { class: "button", disabled: none, title: why || `${f.about}${many ? `（${read.length} ページ分）` : ""}`, onclick: () => save(read, f.id) }, icon(f.icon), f.label)),
+    fill(foot, 
+      h("button", { class: "button", disabled: !p?.result, title: p?.result ? "" : "このページはまだ読み取っていません", onclick: () => void copyResults(ctx, [p!]) }, icon("copy"), tableMode() ? "表をコピー" : "このページをコピー"),
+      ...allFormats().slice(0, 1).map((f) => h("button", { class: "button", disabled: none, title: why || `${f.about}${many ? `（${read.length} ページ分）` : ""}`, onclick: () => save(read, f.id) }, icon(f.icon), f.label)),
+      none ? null : more(allFormats().slice(1).map((f) => h("button", { class: "menu__item", onclick: () => save(read, f.id) }, icon(f.icon), h("b", {}, f.label), h("span", { class: "muted" }, f.about)))),
       none ? h("span", { class: "muted" }, why) : h("span", { class: "muted" }, many ? `保存は ${read.length} ページ分` : ""));
   };
 
   const render = () => { renderHead(); renderList(); renderFoot(); };
-  let shownLine: number | null = null;
+  let shownLine: number | string | null = null;
   const onLine = () => {
-    if (shownLine === store.selectedLine) { drawCrops(); return; }
-    shownLine = store.selectedLine;
+    const now = store.selectedCell ? `${store.selectedCell.row}:${store.selectedCell.col}` : store.selectedLine;
+    if (shownLine === now) { drawCrops(); return; }
+    shownLine = now;
     renderList();
-    list.querySelector(".line.is-selected")?.scrollIntoView({ block: "nearest" });
+    list.querySelector(tableMode() ? ".cell[aria-current]" : ".line.is-selected")?.scrollIntoView({ block: "nearest" });
   };
   ctx.focusLine = () => {
     if (!selected()) return;

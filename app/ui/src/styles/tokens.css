@@ -38,3 +38,5 @@
   --font-size-body: 16px; --font-size-small: 13.5px; --font-size-title: 18px; --font-size-input: 20px; --line-height-body: 1.7;
   --control-height: 42px; --control-height-small: 34px; --topbar-height: 60px; --row-gap: 18px; --height-crop: 56px;
 }
+/* 表は横に広いので、列の数に合わせて結果の欄を広げる */
+[data-view="table"] { --width-results: clamp(max(340px, 29vw), var(--table-width, 420px), 46vw); }

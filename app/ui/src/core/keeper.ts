@@ -3,7 +3,7 @@
 
 import type { Page, Store } from "./store.ts";
 
-export type Saved = Pick<Page, "turns" | "width" | "height" | "regions" | "regionKey" | "result" | "resultKey" | "confirmed" | "removed">;
+export type Saved = Pick<Page, "turns" | "width" | "height" | "regions" | "regionKey" | "result" | "resultKey" | "confirmed" | "removed" | "added" | "table" | "asTable">;
 export interface SavedRecord { key: string; at: number; data: Saved }
 export interface RecordStore {
   get(key: string): Promise<SavedRecord | null>;
@@ -52,9 +52,9 @@ export class Keeper {
       let wrote = false;
       for (const p of this.store.pages) {
         if (!p.fileHash || !p.result || p.isSample) continue;
-        const { turns, width, height, regions, regionKey, result, resultKey, confirmed, removed } = p;
+        const { turns, width, height, regions, regionKey, result, resultKey, confirmed, removed, added, table, asTable } = p;
         const key = keyOf(p.fileHash, p.index);
-        const data = { turns, width, height, regions, regionKey, result, resultKey, confirmed, removed };
+        const data = { turns, width, height, regions, regionKey, result, resultKey, confirmed, removed, added, table, asTable };
         const text = JSON.stringify(data);
         if (this.written.get(key) === text) continue;
         await this.records.put({ key, at: Date.now(), data });

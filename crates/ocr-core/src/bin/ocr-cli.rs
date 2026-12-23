@@ -1,7 +1,7 @@
 //! 画面なしで読み取りを試す道具。精度・速度の比較と自動テストに使う。
 //!
 //! ocr-cli [--runtime DIR] [--device auto|gpu|cpu] [--engine compare|fast|printed]
-//!         [--quality standard|high] [--embedded auto|always|never] [--size N]
+//!         [--quality standard|high] [--embedded auto|always|never] [--direction auto|horizontal|vertical] [--size N]
 //!         [--render DIR] [--white] [--repeat N] [--json] [--benchmark] ファイル...
 //! ocr-cli --prepare   手書き用モデルの下ごしらえ（配布物を作るときに 1 回）
 
@@ -24,7 +24,7 @@ fn main() -> Result<()> {
         let mut value = || args.next().with_context(|| format!("{a} の値がありません"));
         match a.as_str() {
             "--runtime" => runtime = value()?.into(),
-            "--device" | "--engine" | "--quality" | "--embedded" => opt[&a[2..]] = value()?.into(),
+            "--device" | "--engine" | "--quality" | "--embedded" | "--direction" => opt[&a[2..]] = value()?.into(),
             "--size" => opt["detectSize"] = value()?.parse::<u32>()?.into(),
             "--render" => render = Some(value()?.into()),
             "--repeat" => repeat = value()?.parse()?,

@@ -2,7 +2,7 @@
 
 import { h, icon } from "../core/dom.ts";
 import type { Density, RegionMode } from "../core/settings.ts";
-import type { DeviceChoice, EmbeddedMode, EngineMode, Quality } from "../core/types.ts";
+import type { DeviceChoice, Direction, EmbeddedMode, EngineMode, Quality } from "../core/types.ts";
 import { group, register, segmented } from "./panels.ts";
 
 register({
@@ -23,7 +23,37 @@ register({
     const status = h("p", { class: "count" });
     const copy = h("button", { class: "button", onclick: () => { if (store.current) actions.copyRegionsToAll(store.current); } }, icon("clone"), "全ページに同じ範囲を使う");
     const clear = h("button", { class: "button button--quiet", onclick: () => { if (store.current) store.setRegions(store.current, []); } }, "範囲を消す");
-    const now = group("このページの範囲", status, h("div", { class: "row" }, copy, clear));
+    const names = h("ol", { class: "names" });
+    const nameNote = h("p", { class: "note" }, "名前を付けた範囲は、Excel の「項目」シートで 1 つの列になります（1 ページが 1 行）。");
+    let shownNames = "";
+    const renderNames = () => {
+      const p = store.current;
+      const manual = store.settings.regionMode === "manual" && Boolean(p?.regions.length);
+      names.hidden = nameNote.hidden = !manual;
+      const key = `${p?.key}:${JSON.stringify(p?.regions)}`;
+      if (!manual || key === shownNames) return; // 入力中の欄を作り直さない
+      shownNames = key;
+      names.replaceChildren(...p!.regions.map((r, i) => {
+        const input = h("input", { class: "field", value: r.name ?? "", placeholder: "例 品番", "aria-label": `範囲 ${i + 1} の名前` });
+        const commit = () => {
+          const name = input.value.trim();
+          if (name === (r.name ?? "")) return;
+          const regions = p!.regions.map((x) => (x === r ? { ...x, name } : x));
+          store.setRegions(p!, regions);
+          store.bus.emit("results");
+        };
+        input.addEventListener("focus", () => input.select());
+        input.addEventListener("change", commit);
+        input.addEventListener("keydown", (e) => {
+          if (e.key !== "Enter" || e.isComposing) return;
+          e.preventDefault();
+          commit();
+          names.querySelectorAll("input")[i + 1]?.focus();
+        });
+        return h("li", {}, input);
+      }));
+    };
+    const now = group("このページの範囲", status, names, nameNote, h("div", { class: "row" }, copy, clear));
     body.append(group("どこを読むか", mode.el), white, now);
 
     const render = () => {
@@ -35,6 +65,7 @@ register({
       now.hidden = regionMode === "all";
       copy.disabled = !p?.regions.length || store.pages.length < 2;
       clear.disabled = !p?.regions.length;
+      renderNames();
       if (!p) { status.textContent = "ページを読み込むと表示します"; return; }
       const area = p.regions.reduce((a, r) => a + r.w * r.h, 0) / (p.width * p.height);
       status.textContent = p.regions.length ? `${p.regions.length} か所（面積の約 ${Math.max(1, Math.round(Math.min(1, area) * 100))}%）`
@@ -65,6 +96,11 @@ register({
         { value: 1280, label: "標準 1280", note: "ふつうの写真・A4 の書類向き。" },
         { value: 1920, label: "細かい 1920", note: "小さい文字が多いとき。計算量は標準の約 2.3 倍。" },
       ], () => s.detectSize, (v) => store.set({ detectSize: v })) },
+      { title: "文字の向き", ...segmented<Direction>("文字の向き", [
+        { value: "auto", label: "自動", note: "縦に長い行が多ければ縦書きとみなし、右の行から順に並べます。" },
+        { value: "horizontal", label: "横書き", note: "上から下、左から右に並べます。" },
+        { value: "vertical", label: "縦書き", note: "右の行から左へ並べます。" },
+      ], () => s.direction, (v) => store.set({ direction: v })) },
       { title: "PDF の埋め込み文字", ...segmented<EmbeddedMode>("PDF の埋め込み文字", [
         { value: "auto", label: "自動", note: "埋め込み文字を優先し、文字化けやスキャナーの隠し文字だけ OCR で読み直します。" },
         { value: "always", label: "必ず使う", note: "文字化けしていても、埋め込み文字をそのまま使います。" },

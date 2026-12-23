@@ -34,3 +34,26 @@
 .noise summary { cursor: pointer; }
 .noise__row { display: flex; gap: var(--space-3); padding: var(--space-1) 0; }
 .results__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--color-line); }
+
+/* ── 表 ── */
+.table-tools { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--color-line); }
+.table-editor { position: sticky; top: 0; z-index: 2; min-height: 72px; background: var(--color-surface); border-bottom: 1px solid var(--color-line); }
+.table-editor > .note { padding: var(--space-3); }
+.grid-scroll { overflow-x: auto; padding: var(--space-3); }
+.grid { border-collapse: collapse; }
+.grid td, .grid th { padding: 0; border: 1px solid var(--color-line); vertical-align: top; text-align: left; font-weight: inherit; }
+.grid th { background: var(--color-primary-soft); font-weight: 700; }
+.cell { display: block; width: 100%; min-width: 56px; max-width: 260px; min-height: var(--control-height); padding: var(--space-1) var(--space-2); border: 0; background: none; text-align: left; font-weight: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cell:hover { background: var(--color-line-soft); }
+.cell.is-check { background: var(--color-check-soft); }
+.cell.is-check > i { margin-right: var(--space-1); color: var(--color-check-mark); }
+.cell[aria-current] { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+
+/* ── ほかの形式 ── */
+.menu { position: relative; }
+.menu summary { list-style: none; cursor: pointer; }
+.menu summary::-webkit-details-marker { display: none; }
+.menu__items { position: absolute; right: 0; bottom: calc(100% + var(--space-1)); z-index: 5; width: 300px; padding: var(--space-1); border: 1px solid var(--color-line); border-radius: var(--radius-m); background: var(--color-surface); box-shadow: var(--shadow); }
+.menu__item { display: grid; grid-template-columns: 24px 1fr; width: 100%; padding: var(--space-2); border: 0; border-radius: var(--radius-s); background: none; text-align: left; align-items: center; }
+.menu__item .muted { grid-column: 2; }
+.menu__item:hover { background: var(--color-primary-soft); }

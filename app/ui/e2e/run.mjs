@@ -11,14 +11,17 @@ const shots = process.argv[2];
 const browser = await chromium.launch({ env: { ...process.env, LANG: "C.UTF-8", LC_ALL: "C.UTF-8" } });
 const context = await browser.newContext({ viewport: { width: 1366, height: 768 }, locale: "ja-JP" });
 const page = await context.newPage();
+page.setDefaultTimeout(8000);
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
 let count = 0;
-const step = async (name, run) => { await run(); console.log("ok  ", name); if (shots) await page.screenshot({ path: join(shots, `${String(++count).padStart(2, "0")}.png`) }); };
+const step = async (name, run) => { try { await run(); } catch (e) { if (shots) await page.screenshot({ path: join(shots, "failed.png") }); throw e; } console.log("ok  ", name); if (shots) await page.screenshot({ path: join(shots, `${String(++count).padStart(2, "0")}.png`) }); };
 const cta = page.locator(".cta");
 const rail = (name) => page.locator(".rail__button", { hasText: name }).click();
+const cells = (row) => page.locator(".grid tr").nth(row).locator(".cell").evaluateAll((l) => l.map((c) => c.textContent));
 const values = () => page.locator(".line__input").evaluateAll((l) => l.map((i) => i.value));
+const exportAs = async (name) => { await page.locator(".menu summary").click(); await page.locator(".menu__item").filter({ hasText: name.split(" ")[0] }).first().click(); };
 const toast = (text) => page.locator(".toast", { hasText: text }).first();
 
 await page.goto(pathToFileURL(join(import.meta.dirname, "..", "dist", "index.html")).href);
@@ -97,7 +100,7 @@ await step("読み方の設定を変えられる（矢印キーでも）", async
   assert.equal(await page.getByRole("radio", { name: "速さ優先" }).getAttribute("aria-checked"), "true");
 });
 await step("CSV を保存できる", async () => {
-  const [d] = await Promise.all([page.waitForEvent("download"), page.locator(".results__foot").getByRole("button", { name: "CSV" }).click()]);
+  const [d] = await Promise.all([page.waitForEvent("download"), exportAs("CSV")]);
   assert.match(d.suggestedFilename(), /\.csv$/);
 });
 await step("確認した行から、読み取りの正しさを出す", async () => {
@@ -116,7 +119,7 @@ await step("全ページから探し、その行へ移れる", async () => {
   assert.equal(await page.locator(".line.is-selected .line__input").inputValue(), "要交換");
 });
 await step("写真 1 枚 1 行の一覧を保存できる", async () => {
-  const [d] = await Promise.all([page.waitForEvent("download"), page.locator(".results__foot").getByRole("button", { name: "一覧" }).click()]);
+  const [d] = await Promise.all([page.waitForEvent("download"), exportAs("写真一覧")]);
   assert.equal(d.suggestedFilename(), "写真一覧.csv");
   const rows = readFileSync(await d.path(), "utf8").trim().split("\r\n");
   assert.equal(rows.length, 3);
@@ -125,18 +128,88 @@ await step("写真 1 枚 1 行の一覧を保存できる", async () => {
 await step("サンプルだけを消し、元に戻せる", async () => {
   await rail("サンプル");
   await page.getByRole("button", { name: "すべて読み込む" }).click();
-  await page.waitForFunction(() => document.querySelector(".rail__badge").textContent === "6");
+  await page.waitForFunction(() => document.querySelector(".rail__badge").textContent === "12");
   await page.getByRole("button", { name: "サンプルだけを消す" }).click();
   await page.getByText("写真や PDF をここに入れてください").waitFor();
   await toast("サンプル").getByRole("button", { name: "元に戻す" }).click();
-  await page.waitForFunction(() => document.querySelector(".rail__badge").textContent === "6");
+  await page.waitForFunction(() => document.querySelector(".rail__badge").textContent === "12");
 });
 await step("PDF：埋め込み文字を表示する", async () => {
   await rail("ファイル");
   await page.locator(".page__open").filter({ hasText: "点検記録表" }).nth(1).click();
   await page.getByRole("button", { name: "このページだけ読む" }).click();
-  await page.getByText("PDF の文字").first().waitFor();
+  await page.locator(".tab", { hasText: "表 4×4" }).waitFor();
+  assert.deepEqual(await cells(3), ["B-201", "六角ボルト M8", "200", "キズ小"]);
+  await page.locator(".tab", { hasText: "すべて" }).click();
   assert.ok((await values()).includes("六角ボルト M8"));
+});
+const openPage = async (name, nth = 0) => { await rail("ファイル"); if (await page.locator(".side").isHidden()) await rail("ファイル"); await page.locator(".page__open").filter({ hasText: name }).nth(nth).click(); };
+await step("傾いた写真の表を、マス目に並べる", async () => {
+  await rail("範囲");
+  await page.getByRole("radio", { name: "全体" }).click();
+  await openPage("棚おろしメモ");
+  await page.getByRole("button", { name: "このページだけ読む" }).click();
+  await page.locator(".tab", { hasText: "表 5×4" }).waitFor();
+  assert.deepEqual(await cells(2), ["ベルト", "8", "B棚", "汚れ"]);
+  assert.deepEqual(await cells(4), ["ボルト", "36", "C棚", "サビ"]);
+});
+await step("空いている欄に文字を足せる", async () => {
+  await page.locator(".grid tr").nth(3).locator(".cell").nth(2).click();
+  await page.getByLabel("空いている欄に入れる文字").fill("D棚");
+  await page.keyboard.press("Enter");
+  assert.deepEqual(await cells(3), ["パッキン", "150", "D棚", "良好"]);
+});
+await step("表の線をドラッグとキーで動かし、足し、消し、自動に戻せる", async () => {
+  await page.getByRole("button", { name: "列の線", exact: true }).click();
+  assert.equal((await cells(0)).length, 5);
+  await page.keyboard.press("Delete");
+  assert.equal((await cells(0)).length, 4);
+  const grip = await page.locator('.table-grip[data-line="cols:1"]').boundingBox();
+  const target = await page.locator('.table-grip[data-line="cols:2"]').boundingBox();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2); await page.mouse.down();
+  await page.mouse.move(target.x + target.width / 2 - 6, grip.y + grip.height / 2, { steps: 5 }); await page.mouse.up();
+  assert.deepEqual(await cells(1), ["軸受 12", "", "A棚", "良好"]);
+  await page.getByRole("button", { name: "自動に戻す" }).click();
+  assert.deepEqual(await cells(1), ["軸受", "12", "A棚", "良好"]);
+});
+await step("行と列を入れ替え、Excel で保存できる", async () => {
+  await page.getByRole("button", { name: "行と列を入れ替え" }).click();
+  assert.deepEqual(await cells(1), ["数量", "12", "8", "150", "36"]);
+  const [d] = await Promise.all([page.waitForEvent("download"), page.locator(".results__foot").getByRole("button", { name: "Excel" }).click()]);
+  assert.match(d.suggestedFilename(), /\.xlsx$/);
+  assert.equal(readFileSync(await d.path()).subarray(0, 2).toString(), "PK");
+});
+await step("様式：名前を付けた範囲を保存し、ほかのページにも使える", async () => {
+  await openPage("点検票 3 枚", 0);
+  await rail("範囲");
+  await page.getByRole("radio", { name: "手で指定" }).click();
+  await page.getByRole("button", { name: "範囲を描く" }).click();
+  const b = await page.locator(".stage").boundingBox();
+  for (const [top, bottom] of [[0.22, 0.38], [0.44, 0.6]]) {
+    await page.mouse.move(b.x + b.width * 0.26, b.y + b.height * top); await page.mouse.down();
+    await page.mouse.move(b.x + b.width * 0.93, b.y + b.height * bottom, { steps: 4 }); await page.mouse.up();
+  }
+  await page.keyboard.press("Escape");
+  await page.getByLabel("範囲 1 の名前").fill("品番"); await page.keyboard.press("Enter");
+  await page.keyboard.type("内容"); await page.keyboard.press("Enter");
+  await rail("様式");
+  await page.getByLabel("様式の名前").fill("点検票"); await page.keyboard.press("Enter");
+  await page.getByText("範囲 2 か所／項目 品番・内容").first().waitFor();
+  await openPage("点検票 3 枚", 1);
+  await rail("様式");
+  await page.getByRole("button", { name: "このページ", exact: true }).click();
+  assert.equal(await page.locator(".region").count(), 2);
+  await page.getByRole("button", { name: "このページだけ読む" }).click();
+  await page.waitForFunction(() => document.querySelectorAll(".line__input").length === 2);
+  assert.deepEqual(await values(), ["B-201", "異常なし"]);
+});
+await step("縦書きは右の行から並ぶ", async () => {
+  await rail("範囲");
+  await page.getByRole("radio", { name: "全体" }).click();
+  await openPage("縦書きメモ");
+  await page.getByRole("button", { name: "このページだけ読む" }).click();
+  await page.getByText("縦書きと判断し").waitFor();
+  assert.deepEqual(await values(), ["点検のお願い", "配管の汚れを確認", "して下さい", "倉庫の鍵は受付へ"]);
 });
 await step("使い方を言葉で探せる", async () => {
   await rail("使い方");

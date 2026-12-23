@@ -78,6 +78,16 @@ pub enum EmbeddedMode {
     Never,
 }
 
+/// 文字の並ぶ向き
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Direction {
+    /// 見つかった文字の形から決める
+    Auto,
+    Horizontal,
+    Vertical,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct OcrOptions {
@@ -89,6 +99,7 @@ pub struct OcrOptions {
     pub detect_size: u32,
     /// 読む範囲。空ならページ全体
     pub regions: Vec<Rect>,
+    pub direction: Direction,
 }
 
 impl Default for OcrOptions {
@@ -100,6 +111,7 @@ impl Default for OcrOptions {
             embedded: EmbeddedMode::Auto,
             detect_size: 1280,
             regions: Vec::new(),
+            direction: Direction::Auto,
         }
     }
 }

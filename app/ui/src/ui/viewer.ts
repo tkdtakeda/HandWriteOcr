@@ -1,7 +1,8 @@
 import { h, icon, svg } from "../core/dom.ts";
 import type { Page } from "../core/store.ts";
-import type { Rect } from "../core/types.ts";
+import type { Rect, Region } from "../core/types.ts";
 import type { Context } from "./context.ts";
+import { tableOverlay } from "./table-overlay.ts";
 
 const MIN_REGION = 12;
 
@@ -98,10 +99,12 @@ export function createViewer(root: HTMLElement, ctx: Context): void {
     overlay.replaceChildren();
     if (!p) return;
     if (store.settings.regionMode !== "all" && p.regions.length) {
-      const hole = p.regions.map((r) => `M${r.x} ${r.y}h${r.w}v${r.h}h${-r.w}z`).join("");
-      overlay.append(svg("path", { class: "shade", "fill-rule": "evenodd", d: `M0 0H${p.width}V${p.height}H0z${hole}` }));
+      // 範囲が重なっていても読む所は明るく見えるよう、外枠と逆回りに抜く
+      const hole = p.regions.map((r) => `M${r.x} ${r.y}v${r.h}h${r.w}v${-r.h}z`).join("");
+      overlay.append(svg("path", { class: "shade", "fill-rule": "nonzero", d: `M0 0H${p.width}V${p.height}H0z${hole}` }));
       p.regions.forEach((r, i) => overlay.append(regionBox(p, r, i)));
     }
+    const table = !store.onlyCheck && p.result && store.showsTable(p) ? store.tableOf(p) : null;
     for (const v of store.lines(p)) {
       if (v.noise) continue;
       const el = svg("polygon", { points: points(v.line.quad), class: `line-box${v.needsCheck ? " is-check" : ""}${v.line.id === store.selectedLine ? " is-selected" : ""}` });
@@ -111,8 +114,10 @@ export function createViewer(root: HTMLElement, ctx: Context): void {
       el.addEventListener("click", () => { if (!moved) { store.select(v.line.id); ctx.focusLine(); } });
       overlay.append(el);
     }
+    // 線は文字の枠より手前に置き、つかみやすくする
+    if (table) overlay.append(tableOverlay(p, table.layout, { scale, toPage: (e) => toPage(e, p), change: (t) => actions.setTable(p, t), focused: store.focusedTableLine, setFocused: (k) => { store.focusedTableLine = k; } }));
   };
-  const regionBox = (p: Page, r: Rect, i: number): SVGElement => {
+  const regionBox = (p: Page, r: Region, i: number): SVGElement => {
     const g = svg("g", { class: "region" });
     const size = 24 / scale;
     const close = svg("g", { class: "region__close", role: "button", tabindex: 0, "aria-label": `範囲 ${i + 1} を外す`, transform: `translate(${r.x + r.w - size / 2} ${r.y - size / 2}) scale(${size / 24})` });
@@ -121,13 +126,18 @@ export function createViewer(root: HTMLElement, ctx: Context): void {
     close.addEventListener("click", remove);
     close.addEventListener("keydown", (e) => { if ((e as KeyboardEvent).key === "Enter") remove(); });
     g.append(svg("rect", { x: r.x, y: r.y, width: r.w, height: r.h }), close);
+    if (r.name) {
+      const label = svg("text", { class: "region__name", x: r.x, y: r.y - 6 / scale, "font-size": 14 / scale });
+      label.textContent = r.name;
+      g.append(label);
+    }
     return g;
   };
 
   const revealLine = () => {
     draw();
     const p = store.current;
-    const l = p?.result?.lines.find((v) => v.id === store.selectedLine);
+    const l = [...(p?.result?.lines ?? []), ...(p?.added ?? [])].find((v) => v.id === store.selectedLine);
     if (!l) return;
     // 選んだ行が見えていなければ、見える所まで動かす
     const cx = (l.rect.x + l.rect.w / 2) * scale + x, cy = (l.rect.y + l.rect.h / 2) * scale + y;
@@ -176,7 +186,10 @@ export function createViewer(root: HTMLElement, ctx: Context): void {
       if (r.w > MIN_REGION && r.h > MIN_REGION) {
         // 全体を読む設定のまま描いたら、手で指定する方式に切り替える
         if (store.settings.regionMode === "all") { p.regions = []; store.set({ regionMode: "manual" }); }
-        store.setRegions(p, [...p.regions, r]);
+        // 自動で見つけた白地の内側に描いたら、そこへしぼり込む意味とみなす
+        const auto = p.regionKey.startsWith("white:");
+        const holds = (o: Rect) => o.x <= r.x && o.y <= r.y && o.x + o.w >= r.x + r.w && o.y + o.h >= r.y + r.h;
+        store.setRegions(p, [...p.regions.filter((o) => !(auto && !o.name && holds(o))), r]);
       }
     }
     start = null;

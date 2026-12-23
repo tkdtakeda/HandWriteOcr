@@ -167,12 +167,21 @@ pub fn cancel(state: State<'_, AppState>, job: u32) {
     state.share().cancel_job(job);
 }
 
-/// 保存先を選んでもらって書き出す。取りやめたときは None
+/// 保存先を選んでもらって書き出す。中身はバイト列、名前は見出しで受け取る。取りやめたときは None
 #[tauri::command]
-pub async fn save_file(name: String, text: String) -> Reply<Option<String>> {
+pub async fn save_file(request: Request<'_>) -> Reply<Option<String>> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("保存する中身を受け取れませんでした".into());
+    };
+    let name = request
+        .headers()
+        .get("x-file-name")
+        .and_then(|v| percent_encoding::percent_decode(v.as_bytes()).decode_utf8().ok())
+        .ok_or("ファイル名を受け取れませんでした")?
+        .into_owned();
     let ext = name.rsplit('.').next().unwrap_or("txt").to_string();
     let picked = rfd::AsyncFileDialog::new().set_file_name(&name).add_filter(&ext, &[&ext]).save_file().await;
     let Some(file) = picked else { return Ok(None) };
-    file.write(text.as_bytes()).await.map_err(|e| format!("保存できませんでした: {e}"))?;
+    file.write(bytes).await.map_err(|e| format!("保存できませんでした。Excel などで開いていれば、閉じてからもう一度お試しください: {e}"))?;
     Ok(Some(file.path().display().to_string()))
 }

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::detect::{Quad, TextDetector};
 use crate::imaging;
-use crate::layout::reading_order;
+use crate::layout::{is_vertical, reading_order, vertical_order};
 use crate::pdf::{EmbeddedLine, EmbeddedText};
 use crate::recognize::{paddle::PaddleRecognizer, parseq::ParseqRecognizer, read_any_direction, LineRecognizer};
 use crate::runtime::{self, Device};
@@ -233,12 +233,20 @@ impl OcrEngine {
 
             let crops: Vec<(Quad, RgbImage)> =
                 quads.par_iter().filter_map(|q| imaging::crop_quad(img, q).map(|c| (*q, c))).collect();
-            lines.extend(self.read_lines(&models, device, &crops, opt.engine, job, &mut m)?);
+            lines.extend(self.read_lines(&models, device, &crops, opt, job, &mut m)?);
         }
 
         let rects: Vec<Rect> = lines.iter().map(|l| l.rect).collect();
+        let vertical = match opt.direction {
+            Direction::Auto => is_vertical(&rects),
+            d => d == Direction::Vertical,
+        };
+        if vertical && opt.direction == Direction::Auto {
+            notes.push("縦書きと判断し、右の行から順に並べました（「読み方」の「文字の向き」で変えられます）".into());
+        }
+        let order = if vertical { vertical_order(&rects) } else { reading_order(&rects) };
         let mut slots: Vec<Option<TextLine>> = lines.into_iter().map(Some).collect();
-        let lines: Vec<TextLine> = reading_order(&rects)
+        let lines: Vec<TextLine> = order
             .into_iter()
             .enumerate()
             .map(|(id, i)| TextLine { id: id as u32, ..slots[i].take().unwrap() })
@@ -253,16 +261,16 @@ impl OcrEngine {
         models: &Models,
         device: Device,
         crops: &[(Quad, RgbImage)],
-        mode: EngineMode,
+        opt: &OcrOptions,
         job: &Job,
         m: &mut Metrics,
     ) -> Result<Vec<TextLine>> {
         let images: Vec<&RgbImage> = crops.iter().map(|c| &c.1).collect();
         let t = Instant::now();
-        let printed = read_all(&models.printed, &images, "printed", job)?;
+        let printed = read_all(&models.printed, &images, opt.direction, "printed", job)?;
         m.printed_ms = ms(t);
 
-        let targets: Vec<usize> = match mode {
+        let targets: Vec<usize> = match opt.engine {
             EngineMode::Printed => Vec::new(),
             EngineMode::Compare => (0..crops.len()).collect(),
             EngineMode::Fast => (0..crops.len()).filter(|&i| printed[i].weakest() < SURE).collect(),
@@ -273,7 +281,7 @@ impl OcrEngine {
             m.model_load_ms += load_ms;
             let t = Instant::now();
             let picked: Vec<&RgbImage> = targets.iter().map(|&i| images[i]).collect();
-            for (i, r) in targets.iter().zip(read_all(&*recognizer, &picked, "handwriting", job)?) {
+            for (i, r) in targets.iter().zip(read_all(&*recognizer, &picked, opt.direction, "handwriting", job)?) {
                 hand[*i] = Some(r);
             }
             m.handwriting_ms = ms(t);
@@ -284,7 +292,7 @@ impl OcrEngine {
 }
 
 /// 決めた並列数で全行を読む
-fn read_all(r: &dyn LineRecognizer, images: &[&RgbImage], stage: &'static str, job: &Job) -> Result<Vec<Reading>> {
+fn read_all(r: &dyn LineRecognizer, images: &[&RgbImage], direction: Direction, stage: &'static str, job: &Job) -> Result<Vec<Reading>> {
     let total = images.len() as u32;
     let next = AtomicU32::new(0);
     let done = AtomicU32::new(0);
@@ -297,7 +305,7 @@ fn read_all(r: &dyn LineRecognizer, images: &[&RgbImage], stage: &'static str, j
                 return Ok(());
             }
             job.check()?;
-            *slots[i].lock().unwrap() = read_any_direction(r, images[i])?;
+            *slots[i].lock().unwrap() = read_any_direction(r, images[i], direction)?;
             job.report(stage, done.fetch_add(1, Ordering::Relaxed) + 1, total);
         }
     };

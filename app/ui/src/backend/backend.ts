@@ -15,6 +15,6 @@ export interface Backend {
   recognize(job: number, id: number, page: number, options: OcrOptions, onProgress: (p: Progress) => void): Promise<PageResult>;
   cancel(job: number): Promise<void>;
   /** 保存した場所。取りやめたら null */
-  save(name: string, text: string): Promise<string | null>;
+  save(name: string, data: string | Uint8Array<ArrayBuffer>): Promise<string | null>;
 }
 export const CANCELLED = "中止しました";

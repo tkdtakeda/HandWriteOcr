@@ -8,7 +8,7 @@ pub mod parseq;
 use anyhow::Result;
 use image::RgbImage;
 
-use crate::types::{CharResult, Reading, TextSource};
+use crate::types::{CharResult, Direction, Reading, TextSource};
 
 pub trait LineRecognizer: Send + Sync {
     fn source(&self) -> TextSource;
@@ -17,10 +17,15 @@ pub trait LineRecognizer: Send + Sync {
     fn read(&self, line: &RgbImage) -> Result<Reading>;
 }
 
-/// 縦に長い切り抜きは「縦書き」か「1 文字だけ」か見分けられないので、両方の向きで読んで良いほうを採る
-pub fn read_any_direction(r: &dyn LineRecognizer, line: &RgbImage) -> Result<Reading> {
+/// 縦に長い切り抜きは「縦書き」か「1 文字だけ」か見分けられないので、両方の向きで読んで良いほうを採る。
+/// 向きが指定されていて長さも十分なら、片方だけ読んで時間を省く
+pub fn read_any_direction(r: &dyn LineRecognizer, line: &RgbImage, direction: Direction) -> Result<Reading> {
+    let ratio = line.height() as f32 / line.width() as f32;
+    if direction == Direction::Vertical && ratio > 2.5 {
+        return r.read(&image::imageops::rotate270(line));
+    }
     let upright = r.read(line)?;
-    if (line.height() as f32) < line.width() as f32 * 1.5 {
+    if ratio < 1.5 || direction == Direction::Horizontal {
         return Ok(upright);
     }
     let turned = r.read(&image::imageops::rotate270(line))?;
