@@ -1,6 +1,7 @@
 // dist/index.html を直接開き、主な操作を通しで確かめる（サーバー不要）。
 // 使い方: npm run build && npm run e2e [画面を保存するフォルダー]
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -85,7 +86,7 @@ await step("読み替え：書き手と語を足せる", async () => {
   await toast("2 文字以上").waitFor();
 });
 await step("時間の内訳とヒントが出る", async () => {
-  await rail("時間");
+  await rail("計測");
   await page.getByText("文字さがし", { exact: true }).waitFor();
   await page.getByText("1 ページ平均").waitFor();
 });
@@ -98,6 +99,28 @@ await step("読み方の設定を変えられる（矢印キーでも）", async
 await step("CSV を保存できる", async () => {
   const [d] = await Promise.all([page.waitForEvent("download"), page.locator(".results__foot").getByRole("button", { name: "CSV" }).click()]);
   assert.match(d.suggestedFilename(), /\.csv$/);
+});
+await step("確認した行から、読み取りの正しさを出す", async () => {
+  await page.locator(".line__input").first().press("Enter");
+  await rail("計測");
+  await page.getByText("行が正解").waitFor();
+});
+await step("全ページから探し、その行へ移れる", async () => {
+  await rail("さがす");
+  await page.getByLabel("読み取った文字から探す").fill("汚れ");
+  await page.getByText("1 ページ・1 行").waitFor();
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator(".line.is-selected .line__input").inputValue(), "汚れ");
+  await page.locator(".chip", { hasText: "要交換 1" }).click();
+  await page.locator(".hit", { hasText: "要交換" }).click();
+  assert.equal(await page.locator(".line.is-selected .line__input").inputValue(), "要交換");
+});
+await step("写真 1 枚 1 行の一覧を保存できる", async () => {
+  const [d] = await Promise.all([page.waitForEvent("download"), page.locator(".results__foot").getByRole("button", { name: "一覧" }).click()]);
+  assert.equal(d.suggestedFilename(), "写真一覧.csv");
+  const rows = readFileSync(await d.path(), "utf8").trim().split("\r\n");
+  assert.equal(rows.length, 3);
+  assert.match(rows[1], /2026\/12\/22 09:40,汚れ \/ 12\/22 A-105,汚れ,2,0$/);
 });
 await step("サンプルだけを消し、元に戻せる", async () => {
   await rail("サンプル");

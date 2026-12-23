@@ -99,3 +99,10 @@
 .manual__item[aria-current] { background: var(--color-primary); color: var(--color-on-primary); font-weight: 700; }
 .manual article { padding: var(--space-4) var(--space-5); overflow-y: auto; }
 .manual article p { margin-top: var(--space-3); }
+
+/* ── さがす ── */
+.hits { max-height: 40vh; overflow-y: auto; }
+.hit { display: grid; width: 100%; text-align: left; padding: var(--space-1) var(--space-2); border: 0; border-bottom: 1px solid var(--color-line-soft); background: none; }
+.hit:hover { background: var(--color-line-soft); }
+.hit[aria-current] { background: var(--color-primary-soft); }
+.hit b { overflow-wrap: anywhere; font-weight: 600; }

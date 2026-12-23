@@ -1,5 +1,6 @@
 import { duration, h, icon } from "../core/dom.ts";
 import type { Metrics } from "../core/types.ts";
+import { charRate, lineRate, measure, type Score } from "../metrics/accuracy.ts";
 import { hintsFor } from "../metrics/hints.ts";
 import { group, register } from "./panels.ts";
 
@@ -12,11 +13,11 @@ const ENGINE = { compare: "両方", fast: "速さ優先", printed: "活字だけ
 const REGION = { all: "全体", white: "白地", manual: "指定" };
 
 register({
-  id: "timing", label: "時間", icon: "stopwatch",
+  id: "timing", label: "計測", icon: "stopwatch",
   mount(body, ctx) {
     const { store, history, actions, notify } = ctx;
-    const now = h("div"), hints = h("div"), past = h("div");
-    body.append(group("このページの内訳", now), group("速くするヒント", hints), group("設定ごとの平均", past));
+    const now = h("div"), hints = h("div"), past = h("div"), right = h("div");
+    body.append(group("このページの内訳", now), group("速くするヒント", hints), group("設定ごとの平均", past), group("読み取りの正しさ", right));
 
     const renderNow = () => {
       const p = store.current;
@@ -55,6 +56,19 @@ register({
             notify({ kind: "info", text: "時間の記録を消しました", action: { label: "元に戻す", run: () => history.replace(old) } });
           } }, "記録を消す")));
     };
+    const renderAccuracy = () => {
+      const a = measure(store.pages.flatMap((p) => store.lines(p)));
+      if (!a.total.lines) { right.replaceChildren(h("p", { class: "note" }, "結果の欄で行を確認（Enter）すると、読み取りがどれだけ合っていたかを出します")); return; }
+      const row = (name: string, s: Score | undefined) => (s ? h("tr", {}, h("td", {}, name), h("td", { class: "num" }, s.lines), h("td", { class: "num" }, `${lineRate(s)}%`), h("td", { class: "num" }, `${charRate(s)}%`)) : null);
+      right.replaceChildren(
+        h("table", { class: "table" }, h("thead", {}, h("tr", {}, h("th", {}, "読み方"), h("th", { class: "num" }, "行数"), h("th", { class: "num" }, "行が正解"), h("th", { class: "num" }, "文字が正解"))),
+          h("tbody", {}, row("手書き用", a.bySource.handwriting), row("活字用", a.bySource.printed), row("合計", a.total))),
+        ...(a.misreads.length ? [h("p", {}, "多い読み違い"), h("div", { class: "chips" }, ...a.misreads.slice(0, 8).map((m) => h("span", { class: "tag" }, `${m.from}→${m.to} ${m.count} 回`)))] : []),
+        ...(a.otherWasRight ? [h("p", { class: "note" }, `採用しなかったほうの読み方が正しかった行：${a.otherWasRight} 行`)] : []),
+        h("p", { class: "note" }, "開いているページのうち、確認ずみの行だけで計算しています（読み替える前の文字で採点）。「要確認」の行だけを確認すると、実際より低く出ます"));
+    };
+    store.bus.on(["results", "pages"], renderAccuracy);
+    renderAccuracy();
     store.bus.on(["results", "view", "settings", "status"], renderNow);
     store.bus.on("history", renderPast);
     renderNow(); renderPast();

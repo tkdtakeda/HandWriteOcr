@@ -4,9 +4,11 @@ import { CANCELLED, type Backend } from "../backend/backend.ts";
 import type { History } from "../metrics/history.ts";
 import { learn } from "../reading/learner.ts";
 import type { Notify } from "../ui/toast.ts";
+import { takenAt } from "./exif.ts";
+import { fileHash, type Keeper } from "./keeper.ts";
 import { SAMPLES } from "./samples.ts";
 import type { LineView, Page, Store } from "./store.ts";
-import type { Metrics, Opened } from "./types.ts";
+import type { Metrics } from "./types.ts";
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const EMPTY_METRICS: Metrics = {
@@ -21,36 +23,64 @@ export class Actions {
   private readonly store: Store;
   private readonly backend: Backend;
   private readonly history: History;
+  private readonly keeper: Keeper;
   private readonly notify: Notify;
 
-  constructor(store: Store, backend: Backend, history: History, notify: Notify) {
-    this.store = store; this.backend = backend; this.history = history; this.notify = notify;
+  constructor(store: Store, backend: Backend, history: History, keeper: Keeper, notify: Notify) {
+    this.store = store; this.backend = backend; this.history = history; this.keeper = keeper; this.notify = notify;
   }
 
   // ── ファイル ──
   async openFiles(files: File[]): Promise<void> {
     if (!files.length) return;
     const failed: string[] = [];
+    const restored: Page[] = [];
     let ok = 0;
     for (const file of files) {
       try {
-        this.addOpened(file.name || "貼り付けた画像", await this.backend.open(file), false);
+        restored.push(...(await this.openFile(file)).filter((p) => p.restored));
         ok++;
       } catch (e) { failed.push(`${file.name || "貼り付けた画像"}：${message(e)}`); }
     }
     if (failed.length) this.notify({ kind: "error", text: `${ok ? `${ok} 件を読み込み、` : ""}${failed.length} 件は読み込めませんでした`, detail: failed.join("\n") });
+    if (restored.length) this.notify({
+      kind: "info", text: `${restored.length} ページは、前回の結果と修正を引き継ぎました`,
+      action: { label: "使わない", run: () => void this.discardRestored(restored) },
+    });
+  }
+
+  private async openFile(file: File): Promise<Page[]> {
+    const opened = await this.backend.open(file);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const hash = await fileHash(bytes);
+    const saved = await this.keeper.find(hash, opened.pages.length);
+    // 前回回したページは同じ向きにしてから、範囲と結果を戻す
+    for (const [i, s] of saved.entries()) for (let n = 0; n < (s?.turns ?? 0); n++) await this.backend.rotate(opened.id, i);
+    const common = { docId: opened.id, name: file.name || "貼り付けた画像", pageCount: opened.pages.length, isPdf: opened.isPdf, isSample: false, fileHash: hash, takenAt: takenAt(bytes) };
+    return this.store.addPages(opened.pages.map((p, index) => {
+      const s = saved[index];
+      return { ...common, ...p, index, ...(s ? { ...s, status: "done" as const, restored: true } : {}) };
+    }));
+  }
+
+  private async discardRestored(pages: Page[]): Promise<void> {
+    // 引き継いだ後に読み直したページは、もう前回の結果ではないので触らない
+    const old = pages.filter((p) => p.restored && p.status === "done");
+    await this.keeper.forget(old);
+    for (const p of old) Object.assign(p, { result: null, resultKey: "", status: "new", confirmed: {}, removed: [], restored: false });
+    this.store.select(null);
+    this.store.bus.emit("pages"); this.store.bus.emit("results");
   }
 
   async openSamples(ids: string[]): Promise<void> {
     for (const s of SAMPLES.filter((x) => ids.includes(x.file))) {
       if (this.store.pages.some((p) => p.isSample && p.name === s.title)) continue;
-      try { this.addOpened(s.title, await this.backend.openSample(s.file), true); }
+      try {
+        const o = await this.backend.openSample(s.file);
+        this.store.addPages(o.pages.map((p, index) => ({ ...p, docId: o.id, index, name: s.title, pageCount: o.pages.length, isPdf: o.isPdf, isSample: true, takenAt: s.takenAt ?? "" })));
+      }
       catch (e) { this.notify({ kind: "error", text: `サンプル「${s.title}」を読み込めませんでした`, detail: message(e) }); }
     }
-  }
-
-  private addOpened(name: string, o: Opened, isSample: boolean): void {
-    this.store.addPages(o.pages.map((p, index) => ({ docId: o.id, index, name, pageCount: o.pages.length, isPdf: o.isPdf, isSample, width: p.width, height: p.height })));
   }
 
   /** 読み取り中のページは外さない（結果の行き先がなくなるため） */
@@ -63,6 +93,7 @@ export class Actions {
     const before = [...this.store.pages];
     const count = before.filter(match).length;
     if (!count) return;
+    void this.keeper.flush(); // 直した直後に外しても、修正を残す
     const gone = this.store.removePages(match);
     let undone = false;
     this.notify({
@@ -80,7 +111,7 @@ export class Actions {
     try {
       const info = await this.backend.rotate(page.docId, page.index);
       const hadResult = page.result !== null;
-      Object.assign(page, { ...info, regions: [], regionKey: "", result: null, status: "new", confirmed: {}, removed: [] });
+      Object.assign(page, { ...info, turns: (page.turns + 1) % 4, regions: [], regionKey: "", result: null, status: "new", confirmed: {}, removed: [], restored: false });
       this.store.selectedLine = null;
       const { bus } = this.store;
       bus.emit("view"); bus.emit("pages"); bus.emit("results"); bus.emit("regions");
@@ -178,7 +209,7 @@ export class Actions {
         Object.assign(store.job, { stage: p.stage, done: p.done, count: p.total, updatedAt: Date.now() });
         store.bus.emit("job");
       });
-      Object.assign(page, { result, resultKey: key, status: "done", confirmed: {}, removed: [] });
+      Object.assign(page, { result, resultKey: key, status: "done", confirmed: {}, removed: [], restored: false });
       if (store.current === page) store.select(null);
       this.history.add({ ...entry, metrics: result.metrics, outcome: "完了" });
       store.bus.emit("results"); store.bus.emit("pages");

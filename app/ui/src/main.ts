@@ -12,6 +12,7 @@ import { DemoBackend } from "./backend/demo.ts";
 import { TauriBackend } from "./backend/tauri.ts";
 import { Actions } from "./core/actions.ts";
 import { h, icon } from "./core/dom.ts";
+import { IndexedDbRecords, Keeper } from "./core/keeper.ts";
 import { Store } from "./core/store.ts";
 import { History } from "./metrics/history.ts";
 import type { Context } from "./ui/context.ts";
@@ -19,6 +20,7 @@ import { createManual } from "./ui/manual.ts";
 import "./ui/panel-files.ts";
 import "./ui/panel-reading.ts";
 import "./ui/panel-dictionary.ts";
+import "./ui/panel-search.ts";
 import "./ui/panel-timing.ts";
 import { samplesPanel } from "./ui/panel-files.ts";
 import { displayPanel } from "./ui/panel-reading.ts";
@@ -34,7 +36,8 @@ const backend: Backend = isTauri() ? new TauriBackend() : new DemoBackend();
 const store = new Store();
 const history = new History(() => store.bus.emit("history"));
 const notify = createToasts(byId("toasts"));
-const actions = new Actions(store, backend, history, notify);
+const keeper = new Keeper(store, new IndexedDbRecords());
+const actions = new Actions(store, backend, history, keeper, notify);
 
 // ── ファイルの入口（選択・ドロップ・貼り付け） ──
 const picker = h("input", { type: "file", multiple: true, hidden: true, accept: "image/png,image/jpeg,image/bmp,image/gif,image/tiff,image/webp,application/pdf,.pdf,.tif,.tiff" });
@@ -71,7 +74,7 @@ window.addEventListener("keydown", (e) => {
 // ── 画面の組み立て ──
 samplesPanel();
 displayPanel();
-const context: Context = { store, actions, backend, history, notify, pickFiles: () => picker.click(), focusLine: () => {} };
+const context: Context = { store, actions, backend, history, keeper, notify, pickFiles: () => picker.click(), focusLine: () => {} };
 createTopbar(byId("topbar"), context);
 createPanels(byId("rail"), byId("side"), context, createManual());
 createViewer(byId("viewer"), context);

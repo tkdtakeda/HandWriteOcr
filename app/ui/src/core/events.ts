@@ -16,6 +16,8 @@ export interface Events {
   job: void;
   history: void;
   status: void;
+  /** 残してある前回の結果の数や状態が変わった */
+  kept: void;
 }
 
 type Handler<K extends keyof Events> = (payload: Events[K]) => void;

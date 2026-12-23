@@ -29,7 +29,17 @@ export interface Page {
   /** 行番号 → 利用者が確定した文字 */
   confirmed: Record<number, string>;
   removed: number[];
+  /** ファイルの中身から求めた値。サンプルなど、結果を残さないものは空 */
+  fileHash: string;
+  /** 右へ 90 度回した回数 */
+  turns: number;
+  /** 撮影日時。記録がなければ空 */
+  takenAt: string;
+  /** 前回の結果を引き継いだ */
+  restored: boolean;
 }
+
+type Required = "docId" | "index" | "name" | "pageCount" | "isPdf" | "isSample" | "width" | "height";
 
 export interface LineView {
   page: Page;
@@ -84,13 +94,15 @@ export class Store {
 
   get current(): Page | null { return this.pages.find((p) => p.key === this.currentKey) ?? null; }
 
-  addPages(items: Pick<Page, "docId" | "index" | "name" | "pageCount" | "isPdf" | "isSample" | "width" | "height">[]): void {
+  addPages(items: (Pick<Page, Required> & Partial<Page>)[]): Page[] {
     const added = items.map((i): Page => ({
-      ...i, key: this.nextKey++, regions: [], regionKey: "", status: "new", error: "", result: null, resultKey: "", confirmed: {}, removed: [],
+      regions: [], regionKey: "", status: "new", error: "", result: null, resultKey: "", confirmed: {}, removed: [],
+      fileHash: "", turns: 0, takenAt: "", restored: false, ...i, key: this.nextKey++,
     }));
     this.pages.push(...added);
     this.bus.emit("pages");
     if (added[0]) this.show(added[0].key);
+    return added;
   }
 
   /** 外した文書の番号を返す（呼び出し側で本体のメモリーも解放する） */

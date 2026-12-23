@@ -16,12 +16,14 @@ export interface Settings {
   noiseLimit: number;
   writer: string;
   density: Density;
+  /** 読み取り結果と修正をこの PC に残すか */
+  keepResults: boolean;
   openPanel: string;
 }
 
 export const DEFAULTS: Settings = {
   device: "auto", engine: "compare", quality: "standard", embedded: "auto", detectSize: 1280,
-  regionMode: "all", whiteTolerance: 0.45, noiseLimit: 0.5, writer: "", density: "standard", openPanel: "",
+  regionMode: "all", whiteTolerance: 0.45, noiseLimit: 0.5, writer: "", density: "standard", keepResults: true, openPanel: "",
 };
 
 const PREFIX = "hwocr.";

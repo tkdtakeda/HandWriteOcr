@@ -1,7 +1,8 @@
 import { h, icon } from "../core/dom.ts";
+import { KEEP_LIMIT } from "../core/keeper.ts";
 import { SAMPLES } from "../core/samples.ts";
 import type { Page } from "../core/store.ts";
-import { group, register } from "./panels.ts";
+import { group, register, segmented } from "./panels.ts";
 
 const STATUS: Record<Page["status"], [string, string]> = {
   new: ["circle", "未読"], waiting: ["clock", "順番待ち"], running: ["spinner", "読み取り中"], done: ["circle-check", "読み取りずみ"], failed: ["circle-xmark", "失敗"],
@@ -22,7 +23,7 @@ register({
         return h("li", { class: `page is-${p.status}${p.key === store.currentKey ? " is-current" : ""}` },
           h("button", { class: "page__open", "aria-current": p.key === store.currentKey ? "true" : undefined, onclick: () => store.show(p.key) },
             h("b", {}, p.name, p.pageCount > 1 ? `　${p.index + 1}/${p.pageCount}` : ""),
-            h("span", { class: "muted" }, icon(name, p.status === "running" ? "fa-spin" : ""), store.isStale(p) ? "設定が変わりました" : label, check ? `・要確認 ${check}` : "", p.isSample ? "・サンプル" : "")),
+            h("span", { class: "muted" }, icon(name, p.status === "running" ? "fa-spin" : ""), store.isStale(p) ? "設定が変わりました" : label, check ? `・要確認 ${check}` : "", p.restored ? "・前回の続き" : "", p.isSample ? "・サンプル" : "")),
           p.index === 0 ? h("button", { class: "icon-button", title: "一覧から外す（元のファイルは消えません）", "aria-label": `${p.name} を一覧から外す`, disabled: busy, onclick: () => actions.removeDocument(p) }, icon("xmark")) : null);
       }));
       tools.replaceChildren(
@@ -31,6 +32,27 @@ register({
       if (!store.pages.length) list.replaceChildren(h("li", { class: "note" }, "まだファイルを読み込んでいません"));
     };
     body.append(group("読み込んだページ", list, tools));
+
+    // ── 前回の続き ──
+    const { keeper, notify } = ctx;
+    const keep = segmented("結果と修正を残すか", [
+      { value: "on", label: "残す", note: "同じファイルを開くと、読み取り結果と修正が戻ります。残すのは文字だけで、画像は残しません。保存先はこの PC の中です。" },
+      { value: "off", label: "残さない", note: "アプリを閉じると、読み取り結果と修正は消えます。" },
+    ], () => (store.settings.keepResults ? "on" : "off"), (v) => { store.set({ keepResults: v === "on" }); void keeper.flush(); });
+    const kept = h("p", { class: "note" });
+    const forget = h("button", { class: "button button--small button--quiet", onclick: async () => {
+      const n = keeper.count;
+      const undo = await keeper.clear();
+      notify({ kind: "info", text: `残してあった ${n} ページ分の結果を消しました`, action: { label: "元に戻す", run: () => void undo() } });
+    } }, "残した結果を消す");
+    const renderKept = () => {
+      keep.sync();
+      kept.textContent = keeper.problem ? `結果を残せませんでした：${keeper.problem}` : `${keeper.count} ページ分を残しています（最大 ${KEEP_LIMIT} ページ。古いものから消えます）`;
+      forget.hidden = !keeper.count;
+    };
+    body.append(group("前回の続き", keep.el, kept, forget));
+    store.bus.on(["kept", "settings"], renderKept);
+    renderKept();
     store.bus.on(["pages", "results", "job", "settings", "regions"], render);
     render();
   },

@@ -1,6 +1,7 @@
 import { h, icon } from "../core/dom.ts";
 import type { LineView, Page } from "../core/store.ts";
 import { allFormats, pageTitle, plainText, type PageLines } from "../output/formats.ts";
+import { wordsIn } from "../reading/search.ts";
 import type { Context } from "./context.ts";
 import { pageImage } from "./viewer.ts";
 
@@ -10,8 +11,13 @@ const SOURCE = {
   handwriting: { icon: "pen", label: "手書き用で読んだ" },
 };
 
-const collect = (ctx: Context, pages: Page[]): PageLines[] =>
-  pages.filter((p) => p.result).map((page) => ({ page, lines: ctx.store.lines(page).filter((l) => !l.noise) })).filter((p) => p.lines.length);
+/** 出力や検索の対象になる行 */
+export function collect({ store }: Context, pages: Page[]): PageLines[] {
+  const words = store.dictionary.wordsFor(store.settings.writer);
+  return pages.filter((p) => p.result)
+    .map((page) => { const lines = store.lines(page).filter((l) => !l.noise); return { page, lines, words: wordsIn(lines, words) }; })
+    .filter((p) => p.lines.length);
+}
 
 export async function copyResults(ctx: Context, pages: Page[]): Promise<void> {
   const data = collect(ctx, pages);
@@ -186,12 +192,12 @@ export function createResults(root: HTMLElement, ctx: Context): void {
     const why = none ? "読み取った結果がまだありません" : "";
     const save = (pages: Page[], id: string) => {
       const f = allFormats().find((x) => x.id === id)!;
-      const base = pages.length === 1 ? pageTitle(pages[0]!).replace(/\.[^.]+$/, "") : "読み取り結果";
+      const base = pages.length === 1 ? pageTitle(pages[0]!).replace(/\.[^.]+$/, "") : f.name ?? "読み取り結果";
       void actions.saveFile(`${base.replace(/[\\/:*?"<>|]/g, "_")}.${f.extension}`, f.build(collect(ctx, pages)));
     };
     foot.replaceChildren(
       h("button", { class: "button", disabled: !p?.result, title: p?.result ? "" : "このページはまだ読み取っていません", onclick: () => void copyResults(ctx, [p!]) }, icon("copy"), "このページをコピー"),
-      ...allFormats().map((f) => h("button", { class: "button", disabled: none, title: why || (many ? `${read.length} ページ分をまとめて保存` : "保存"), onclick: () => save(read, f.id) }, icon(f.icon), f.label)),
+      ...allFormats().map((f) => h("button", { class: "button", disabled: none, title: why || `${f.about}${many ? `（${read.length} ページ分）` : ""}`, onclick: () => save(read, f.id) }, icon(f.icon), f.label)),
       none ? h("span", { class: "muted" }, why) : h("span", { class: "muted" }, many ? `保存は ${read.length} ページ分` : ""));
   };
 
