@@ -1443,7 +1443,7 @@ dependencies = [
 
 [[package]]
 name = "handwrite-ocr"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "image",
@@ -2612,7 +2612,7 @@ dependencies = [
 
 [[package]]
 name = "ocr-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "image",

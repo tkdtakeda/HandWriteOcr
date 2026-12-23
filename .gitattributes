@@ -3,3 +3,5 @@
 *.ico binary
 *.jpg binary
 *.pdf binary
+# 作成ずみの画面。中身を変えずに渡す
+app/ui/dist/** -text

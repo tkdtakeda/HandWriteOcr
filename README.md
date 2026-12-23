@@ -83,6 +83,8 @@ scripts/           モデルの取得・サンプル作成・配布フォルダ�
 
 GitHub Actions の `windows` は手動実行専用で、同じ `build.bat` を使って確かめます。
 
+作成ずみの画面 `app/ui/dist` もソースに含めているので、Node.js のない環境でも `cargo build --release` だけで EXE を作れます。その場合、起動するには `runtime` フォルダー（モデルと実行部品。約 300 MB）が、EXE と同じ場所か、その上のフォルダーに要ります。インターネットにつながる PC の `build.bat` で作ったものをコピーしてください。画面のソース（`app/ui/src`・`app/ui/public`）を変えたときは、`build.bat` で `app/ui/dist` を作り直してから渡してください。
+
 画面だけなら `app/ui/dist/index.html` を Edge で直接開けます（見本。サンプルの結果で操作を試せます）。
 
 ### 確かめる
