@@ -1,0 +1,35 @@
+手書きOCR v をビルドしたところ、エラーになりました（1 件）。最新版のソース（手書きOCR v_zip.txt：ソース一式の ZIP を Base64 にしたもの）を添付します。
+原因を特定して修正してください。
+
+## エラー
+
+### 1. proc macro panicked
+場所：app\src-tauri\src\main.rs:25:14
+```text
+error: proc macro panicked
+  --> app\src-tauri\src\main.rs:25:14
+   |
+25 |         .run(tauri::generate_context!())
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: message: The `frontendDist` configuration is set to `"../ui/dist"` but this path doesn't exist
+```
+該当箇所（app/src-tauri/src/main.rs、> がエラーの行）：
+```rust
+    19 |             commands::recognize,
+    20 |             commands::cancel,
+    21 |             commands::save_file,
+    22 |             commands::pick_folder,
+    23 |             commands::save_copy,
+    24 |         ])
+>   25 |         .run(tauri::generate_context!())
+    26 |         .expect("画面を起動できませんでした");
+    27 | }
+```
+
+## 守ってほしい条件
+- 既存の機能・画面・保存データを壊さない（直す箇所以外は変えない）
+- 新しいクレートを追加しない（社内のオフライン環境で、使えるのは今の依存だけ）
+- 版番号（Cargo.toml の version）を上げる
+- 修正版はソース一式の ZIP で出す
+- 原因・修正箇所・確認できたことと推定を分けて説明する
