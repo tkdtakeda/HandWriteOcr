@@ -1,0 +1,10 @@
+[3/6] 画面を作成
+
+added 5 packages in 55s
+
+> build
+> tsc --noEmit && node build.mjs
+
+
+[失敗] 「npm run build」が失敗しました。すぐ上の表示が原因です
+続行するには何かキーを押してください . . .
