@@ -1,4 +1,4 @@
-# Windows 用の配布 ZIP を作る。できあがりは実行結果の Artifacts から受け取る
+# build.bat が Windows で動くか、GPU 方式でも同じ文字が読めるかを確かめる
 name: windows
 on:
   push:
@@ -33,32 +33,14 @@ jobs:
         with:
           path: runtime
           key: runtime-${{ hashFiles('scripts/fetch-runtime.mjs') }}
-      - name: モデルと実行部品を取得
-        run: node scripts/fetch-runtime.mjs
-      - name: 画面を作る
-        working-directory: app/ui
-        run: |
-          npm ci
-          if ($LASTEXITCODE) { exit 1 }
-          npm test
-          if ($LASTEXITCODE) { exit 1 }
-          npm run build
-      - name: 本体を作る
-        run: cargo build --release --locked -p ocr-core -p handwrite-ocr --features handwrite-ocr/custom-protocol
-      - name: 手書き用モデルの下ごしらえ
-        run: target/release/ocr-cli.exe --prepare
-      - name: テスト
-        run: cargo test --release --locked -p ocr-core
+      - name: build.bat で作る
+        shell: cmd
+        run: build.bat --test --no-pause
       - name: 実際に読めるか（CPU）
         run: target/release/ocr-cli.exe --device cpu --repeat 2 (Get-ChildItem app/ui/public/samples/*.*).FullName
-      - name: 配布フォルダーにまとめる
-        run: node scripts/package.mjs
-      - uses: actions/upload-artifact@v4
-        with:
-          name: HandWriteOcr-windows-x64
-          path: dist/
-          if-no-files-found: error
-          retention-days: 30
+      - name: 2 回目が短時間で終わるか
+        shell: cmd
+        run: build.bat --no-pause
       # 仮想マシンに GPU はないので、Windows 標準のソフトウェア GPU で「CPU と同じ文字が読めるか」を確かめる
       - name: DirectML で同じ結果になるか
         run: cargo test --release --locked -p ocr-core --features software-gpu --test samples -- --nocapture gpu_reads

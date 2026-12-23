@@ -50,21 +50,25 @@ app/ui/            画面（TypeScript / CSS）
 scripts/           モデルの取得・サンプル作成・配布フォルダー作成
 ```
 
-### 配布用 ZIP
+### ビルド
 
-GitHub に push すると Actions の `windows` が作ります。実行結果の Artifacts から `HandWriteOcr-windows-x64` を受け取ってください。
+| バッチ | 内容 |
+|---|---|
+| `build.bat` | 必要なツールの確認、モデルの取得、ビルド、配布フォルダー `dist\HandWriteOcr` の作成まで行う |
+| `build.bat --test` | あわせてテストも行う |
+| `build.bat --clean` | 前回の作成物を消してから作り直す（取得ずみのモデルは残す） |
+| `start.bat` | 起動する。まだビルドしていなければ先にビルドする |
 
-### 手元で作る
+必要なもの：
 
-Rust（最新の安定版）と Node.js 22 が必要です。
+- Node.js 20 以降
+- Rust 1.92 以降（`x86_64-pc-windows-msvc`）
+- Visual Studio Build Tools の「C++ によるデスクトップ開発」
+- 初回だけインターネット接続（github.com・raw.githubusercontent.com・api.nuget.org・registry.npmjs.org・crates.io）。社内プロキシがある場合は `HTTPS_PROXY` を設定してください
 
-```
-node scripts/fetch-runtime.mjs          # モデルと実行部品（ハッシュを確認して取得）
-cd app/ui && npm ci && npm run build && cd ../..
-cargo build --release -p ocr-core -p handwrite-ocr --features handwrite-ocr/custom-protocol
-target/release/ocr-cli --prepare        # 手書き用モデルの下ごしらえ（起動が速くなる）
-node scripts/package.mjs                # dist/HandWriteOcr ができる
-```
+ほかの人に配るときは、`dist\HandWriteOcr` フォルダーごと ZIP にします。受け取る人にビルド環境は要りません。
+
+GitHub Actions の `windows` は手動実行専用で、同じ `build.bat` を使って確かめます。
 
 画面だけなら `app/ui/dist/index.html` を Edge で直接開けます（見本。サンプルの結果で操作を試せます）。
 

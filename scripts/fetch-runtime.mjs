@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
@@ -15,7 +15,7 @@ const MODELS = join(ROOT, "runtime", "models");
 const NATIVE = join(ROOT, "runtime", "native");
 
 const PADDLE = "https://github.com/GreatV/oar-ocr/releases/download/v0.7.0/";
-const NDL = "https://raw.githubusercontent.com/ndl-lab/ndlocr-lite/HEAD/src/";
+const NDL = "https://raw.githubusercontent.com/ndl-lab/ndlocr-lite/339d8e458774f8f63b833135df16ccae500eb04a/src/";
 const PDFIUM = "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8218/";
 const NUGET = "https://api.nuget.org/v3-flatcontainer/";
 
@@ -46,21 +46,32 @@ const archives = {
 
 const sha256 = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
 
+async function viaFetch(url, dest) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  await pipeline(Readable.fromWeb(res.body), createWriteStream(dest));
+}
+
+/** 社内ネットワークでは、プロキシの環境変数と Windows の証明書を使う curl のほうが通りやすい */
+function viaCurl(url, dest) {
+  const curl = process.platform === "win32" ? join(process.env.SystemRoot, "System32", "curl.exe") : "curl";
+  execFileSync(curl, ["-fsSL", "-o", dest, url], { stdio: ["ignore", "ignore", "pipe"] });
+}
+
 async function download(url, dest, sha) {
   if (existsSync(dest) && sha256(dest) === sha) return;
   const part = dest + ".part";
   for (let attempt = 1; ; attempt++) {
     try {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      await pipeline(Readable.fromWeb(res.body), createWriteStream(part));
+      if (attempt === 1) await viaFetch(url, part);
+      else viaCurl(url, part);
       const actual = sha256(part);
       if (actual !== sha) throw new Error(`ハッシュが一致しません（期待 ${sha} / 実際 ${actual}）`);
       renameSync(part, dest);
-      console.log("取得:", dest);
+      console.log("  取得:", basename(dest));
       return;
     } catch (e) {
-      if (attempt >= 3) throw new Error(`${url} を取得できません: ${e.message}`);
+      if (attempt >= 3) throw new Error(`${url} を取得できません: ${e.message}\n社内プロキシがある場合は、環境変数 HTTPS_PROXY を設定してから実行してください`);
       await new Promise((r) => setTimeout(r, 2000 * attempt));
     }
   }
@@ -88,4 +99,4 @@ try {
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
-console.log("runtime/ の準備ができました");
+console.log("  runtime/ の準備ができました");
