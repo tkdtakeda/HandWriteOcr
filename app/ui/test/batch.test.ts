@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Backend } from "../src/backend/backend.ts";
 import { PooledBackend } from "../src/backend/pooled.ts";
+import { rescale, type Saved } from "../src/core/keeper.ts";
 import { fromList, sortOut } from "../src/core/intake.ts";
 
 const file = (name: string, size = 10): File => new File([new Uint8Array(size)], name);
@@ -58,4 +59,14 @@ test("元のファイルがなくなっていたら、理由と対処を伝え�
   await pool.open(file("b"));
   f.breakFiles();
   await assert.rejects(pool.image(a.id, 0), /移動・変更・削除/);
+});
+
+test("前の版で残した結果は、位置を今の大きさに合わせて引き継ぐ", () => {
+  const line = { id: 1, text: "汚れ", confidence: 1, source: "handwriting", rect: { x: 10, y: 20, w: 30, h: 40 }, quad: [[10, 20], [40, 20], [40, 60], [10, 60]] };
+  const old = { turns: 1, width: 100, height: 200, regions: [{ x: 1, y: 2, w: 3, h: 4, name: "品番" }], result: { lines: [line], notes: [], metrics: {} }, added: [], confirmed: { 1: "汚れ" }, table: null } as unknown as Saved;
+  assert.equal(rescale(old, 100, 200), old);
+  const now = rescale(old, 200, 400);
+  assert.deepEqual(now.regions, [{ x: 2, y: 4, w: 6, h: 8, name: "品番" }]);
+  assert.deepEqual(now.result!.lines[0]!.quad[2], [80, 120]);
+  assert.deepEqual([now.result!.lines[0]!.rect.w, now.confirmed[1], now.width], [60, "汚れ", 200]);
 });

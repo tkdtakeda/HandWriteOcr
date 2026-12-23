@@ -129,17 +129,17 @@ await step("写真 1 枚 1 行の一覧を保存できる", async () => {
 await step("サンプルだけを消し、元に戻せる", async () => {
   await rail("サンプル");
   await page.getByRole("button", { name: "すべて読み込む" }).click();
-  await page.waitForFunction(() => document.querySelector(".rail__badge").textContent === "12");
+  await page.waitForFunction(() => document.querySelector(".rail__badge").textContent === "13");
   await page.getByRole("button", { name: "サンプルだけを消す" }).click();
   await page.getByText("写真や PDF をここに入れてください").waitFor();
   await toast("サンプル").getByRole("button", { name: "元に戻す" }).click();
-  await page.waitForFunction(() => document.querySelector(".rail__badge").textContent === "12");
+  await page.waitForFunction(() => document.querySelector(".rail__badge").textContent === "13");
 });
 await step("ページが多いときは、状態でしぼり込める", async () => {
   await rail("ファイル");
-  await page.locator(".side .chip", { hasText: "未読 10" }).click();
-  assert.equal(await page.locator(".page").count(), 10);
-  await page.locator(".side .chip", { hasText: "すべて 12" }).click();
+  await page.locator(".side .chip", { hasText: "未読 11" }).click();
+  assert.equal(await page.locator(".page").count(), 11);
+  await page.locator(".side .chip", { hasText: "すべて 13" }).click();
   await rail("サンプル");
 });
 await step("フォルダーを選べる。読める形式がなければ伝える", async () => {

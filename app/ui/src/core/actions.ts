@@ -7,7 +7,7 @@ import type { Notify } from "../ui/toast.ts";
 import { takenAt } from "./exif.ts";
 import type { NamedFile } from "../output/naming.ts";
 import type { Intake } from "./intake.ts";
-import { fileHash, type Keeper } from "./keeper.ts";
+import { fileHash, rescale, type Keeper } from "./keeper.ts";
 import { SAMPLES } from "./samples.ts";
 import { fit, type Template, type Templates } from "../templates/templates.ts";
 import { turn, type TableLayout } from "../table/layout.ts";
@@ -90,7 +90,9 @@ export class Actions {
     if (template && saved.some((s) => !s)) this.store.set(template.reading);
     const common = { docId: opened.id, name, pageCount: opened.pages.length, isPdf: opened.isPdf, isSample: false, fileHash: hash, takenAt: takenAt(bytes) };
     return opened.pages.map((p, index) => {
-      const s = saved[index];
+      const old = saved[index];
+      const [w, h] = (old?.turns ?? 0) % 2 ? [p.height, p.width] : [p.width, p.height];
+      const s = old && rescale(old, w, h);
       return { ...common, ...p, index, ...(s ? { ...s, status: "done" as const, restored: true } : template ? fit(template, p) : {}) };
     });
   }

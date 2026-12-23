@@ -2,8 +2,18 @@
 // 画像そのものは残さない。ファイルは名前ではなく中身で見分ける。
 
 import type { Page, Store } from "./store.ts";
+import type { Rect, TextLine } from "./types.ts";
 
 export type Saved = Pick<Page, "turns" | "width" | "height" | "regions" | "regionKey" | "result" | "resultKey" | "confirmed" | "removed" | "added" | "table" | "asTable">;
+
+/** 画像にする細かさが前の版と違うときは、位置を今の大きさに合わせる。表の線は割合なので変わらない */
+export function rescale(s: Saved, width: number, height: number): Saved {
+  if (s.width === width && s.height === height) return s;
+  const [kx, ky] = [width / s.width, height / s.height];
+  const rect = <T extends Rect>(r: T): T => ({ ...r, x: r.x * kx, y: r.y * ky, w: r.w * kx, h: r.h * ky });
+  const line = (l: TextLine): TextLine => ({ ...l, rect: rect(l.rect), quad: l.quad.map(([x, y]) => [x! * kx, y! * ky]) as TextLine["quad"] });
+  return { ...s, width, height, regions: s.regions.map(rect), result: s.result && { ...s.result, lines: s.result.lines.map(line) }, added: s.added.map(line) };
+}
 export interface SavedRecord { key: string; at: number; data: Saved }
 export interface RecordStore {
   get(key: string): Promise<SavedRecord | null>;

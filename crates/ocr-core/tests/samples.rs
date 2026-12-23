@@ -143,3 +143,17 @@ fn photo_copy_is_the_original_with_its_real_extension() {
     let doc = Document::open(bytes.clone()).unwrap();
     assert_eq!(doc.copy_bytes(None).unwrap(), (bytes, "jpg"));
 }
+
+#[test]
+fn photos_in_a_pdf_keep_their_resolution() {
+    let Some(e) = engine() else { return };
+    let doc = Document::open(std::fs::read(root().join("app/ui/public/samples/photo-album.pdf")).unwrap()).unwrap();
+    let page = &doc.pages()[0];
+    // 幅 2000 画素の写真を、幅 505pt（A4 の幅は 595pt）に貼ってある
+    assert!((page.width as i32 - 2356).abs() < 8, "{page:?}");
+    let raster = doc.raster(0).unwrap();
+    assert_eq!((raster.width(), raster.height()), (page.width, page.height));
+    let texts: Vec<String> = read(e, "photo-album.pdf", 0, &cpu(), false).unwrap().lines.into_iter().map(|l| l.text).collect();
+    assert!(texts.iter().any(|t| t.contains("A-105")), "{texts:?}");
+    assert!(texts.iter().any(|t| t.contains("水漏れなし")), "{texts:?}");
+}

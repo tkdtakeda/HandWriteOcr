@@ -189,8 +189,18 @@ def verticals():
     c.save()
 
 
+def album():
+    """デジカメの写真 2 枚を A4 に貼って PDF にしたもの"""
+    c = canvas.Canvas(os.path.join(OUT, "photo-album.pdf"), pagesize=(595, 842), invariant=1)
+    c.setTitle("写真帳（サンプル）")
+    for name, y in (("photo-dirt.jpg", 436), ("photo-list.jpg", 30)):
+        c.drawImage(os.path.join(OUT, name), 45, y, 505, 379)
+    c.save()
+
+
 photos()
 pdfs()
 tables()
 sheets()
 verticals()
+album()

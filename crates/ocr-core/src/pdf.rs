@@ -9,8 +9,10 @@ use pdfium_render::prelude::*;
 
 use crate::types::Rect;
 
-/// 画像化の細かさ。文字の高さが認識モデルの入力（48 画素）に近くなる値
+/// 画像化の細かさの下限。文字の高さが認識モデルの入力（48 画素）に近くなる値
 const DPI: f32 = 200.0;
+/// ページのこの割合より広く貼られた写真は、その画素数を活かす
+const PHOTO_AREA: f32 = 0.05;
 const MAX_SIDE: f32 = 4096.0;
 
 static PDFIUM: OnceLock<Pdfium> = OnceLock::new();
@@ -38,7 +40,7 @@ fn with_document<T>(bytes: &[u8], f: impl FnOnce(&PdfDocument) -> Result<T>) -> 
 /// 各ページの大きさ（画素）
 pub fn page_sizes(bytes: &[u8]) -> Result<Vec<(u32, u32)>> {
     with_document(bytes, |doc| {
-        Ok(doc.pages().iter().map(|p| pixel_size(p.width().value, p.height().value)).collect())
+        Ok(doc.pages().iter().map(|p| page_pixels(&p)).collect())
     })
 }
 
@@ -52,13 +54,32 @@ pub fn extract_page(bytes: &[u8], index: usize) -> Result<Vec<u8>> {
     })
 }
 
-fn pixel_size(w: f32, h: f32) -> (u32, u32) {
-    let scale = (DPI / 72.0).min(MAX_SIDE / w.max(h));
+/// 写真を貼った PDF を粗くしないよう、写真の細かさに合わせる
+fn page_pixels(page: &PdfPage) -> (u32, u32) {
+    let (w, h) = (page.width().value, page.height().value);
+    let dpi = page.objects().iter().filter_map(|o| photo_dpi(&o, w * h)).fold(DPI, f32::max);
+    pixel_size(w, h, dpi)
+}
+
+fn photo_dpi(object: &PdfPageObject, page_area: f32) -> Option<f32> {
+    let image = object.as_image_object()?;
+    let b = object.bounds().ok()?;
+    let (w, h) = (b.width().value, b.height().value);
+    if w * h < page_area * PHOTO_AREA {
+        return None;
+    }
+    // 横向きに貼られていても合うよう、縦横ではなく面積で比べる
+    let pixels = image.width().ok()? as f32 * image.height().ok()? as f32;
+    Some((pixels / (w * h)).sqrt() * 72.0)
+}
+
+fn pixel_size(w: f32, h: f32, dpi: f32) -> (u32, u32) {
+    let scale = (dpi / 72.0).min(MAX_SIDE / w.max(h));
     (((w * scale).round() as u32).max(1), ((h * scale).round() as u32).max(1))
 }
 
 fn render_config(page: &PdfPage) -> PdfRenderConfig {
-    let (w, h) = pixel_size(page.width().value, page.height().value);
+    let (w, h) = page_pixels(page);
     PdfRenderConfig::new().set_target_size(w as i32, h as i32).render_annotations(true).render_form_data(true)
 }
 
@@ -191,6 +212,13 @@ mod tests {
 
     fn glyph(ch: char, x: f32, y: f32) -> Option<Glyph> {
         Some(Glyph { ch, rect: Rect::new(x, y, 10.0, 12.0), broken: is_broken(ch), invisible: false })
+    }
+
+    #[test]
+    fn page_size_follows_the_photo_up_to_the_limit() {
+        assert_eq!(pixel_size(842.0, 595.0, DPI), (2339, 1653));
+        assert_eq!(pixel_size(842.0, 595.0, 330.0), (3859, 2727));
+        assert_eq!(pixel_size(842.0, 595.0, 900.0).0, 4096);
     }
 
     #[test]
