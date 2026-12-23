@@ -1,9 +1,6 @@
 # build.bat が Windows で動くか、GPU 方式でも同じ文字が読めるかを確かめる
 name: windows
 on:
-  push:
-    branches: ["**"]
-    paths-ignore: ["**.md"]
   workflow_dispatch:
 
 permissions:

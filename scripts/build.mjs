@@ -2,8 +2,8 @@
 // 途中で失敗したら止まり、理由と次にすることを表示する。何度実行しても、済んだ工程は短時間で終わる。
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -45,15 +45,33 @@ function checkTools() {
   console.log(`  Node.js ${process.versions.node} / Rust ${version[1]}.${version[2]}`);
 }
 
+/** 中身から求めた値。日時ではなく中身で比べるので、ZIP の展開や git の切り替えに影響されない */
+function fingerprint(paths) {
+  const hash = createHash("sha256");
+  const add = (path) => {
+    if (statSync(path).isDirectory()) for (const name of readdirSync(path).sort()) add(join(path, name));
+    else hash.update(relative(ui, path)).update("\0").update(readFileSync(path));
+  };
+  for (const p of paths) add(join(ui, p));
+  return hash.digest("hex");
+}
+
+/** 前回から入力が変わっていなければ省く */
+function whenChanged(stamp, inputs, work) {
+  const now = fingerprint(inputs);
+  if (existsSync(stamp) && readFileSync(stamp, "utf8") === now) return console.log("  変更なしのため省略");
+  rmSync(stamp, { force: true });
+  work();
+  writeFileSync(stamp, now);
+}
+
 function buildUi() {
-  // 部品の一覧が前回と同じなら、npm の取得を省く
-  const stamp = join(ui, "node_modules", ".build-stamp");
-  const hash = createHash("sha256").update(readFileSync(join(ui, "package-lock.json"))).digest("hex");
-  if (!existsSync(stamp) || readFileSync(stamp, "utf8") !== hash) {
-    run("npm", ["ci", "--no-audit", "--no-fund"], ui);
-    writeFileSync(stamp, hash);
-  }
-  run("npm", ["run", "build"], ui);
+  const modules = join(ui, "node_modules");
+  whenChanged(join(modules, ".install-stamp"), ["package-lock.json"], () => run("npm", ["ci", "--no-audit", "--no-fund"], ui));
+  // 画面を書き直すと本体まで作り直しになるため、変更があるときだけ作る
+  const stamp = join(modules, ".ui-stamp");
+  if (!existsSync(join(ui, "dist", "app.js"))) rmSync(stamp, { force: true });
+  whenChanged(stamp, ["package-lock.json", "package.json", "tsconfig.json", "build.mjs", "src", "public"], () => run("npm", ["run", "build"], ui));
 }
 
 function prepareModels() {
