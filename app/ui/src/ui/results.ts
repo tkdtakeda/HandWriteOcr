@@ -1,6 +1,6 @@
 import { h, icon } from "../core/dom.ts";
 import type { LineView, Page } from "../core/store.ts";
-import { fieldLines } from "../output/fields.ts";
+import { fieldsOf } from "../output/fields.ts";
 import { allFormats, pageTitle, plainText, type PageLines } from "../output/formats.ts";
 import { matrix, toTsv } from "../table/grid.ts";
 import { tableView } from "./table-view.ts";
@@ -15,14 +15,12 @@ const SOURCE = {
   typed: { icon: "keyboard", label: "手で入力" },
 };
 
-const fieldsOf = (page: Page, lines: LineView[]): [string, string][] => fieldLines(page, lines).map((f) => [f.name, f.lines.map((v) => v.text).join("\n")]);
-
 /** 出力や検索の対象になる行 */
 export function collect({ store }: Context, pages: Page[]): PageLines[] {
   const words = store.dictionary.wordsFor(store.settings.writer);
   return pages.filter((p) => p.result)
     .map((page) => { const lines = store.lines(page).filter((l) => !l.noise); const grid = store.showsTable(page) ? store.grid(page) : null;
-      return { page, lines, words: wordsIn(lines, words), table: grid && { rows: matrix(grid), header: store.tableOf(page)!.layout.header }, fields: fieldsOf(page, lines) };
+      return { page, lines, words: wordsIn(lines, words), table: grid && { rows: matrix(grid), header: store.tableOf(page)!.layout.header }, fields: fieldsOf(page, lines, store.fieldRules).map((f) => [f.name, f.text] as [string, string]) };
     })
     .filter((p) => p.lines.length);
 }

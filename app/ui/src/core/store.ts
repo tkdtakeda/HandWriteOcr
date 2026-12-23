@@ -1,5 +1,6 @@
 // 状態をまとめて持つ唯一の場所。画面の部品はここを読み、ここのメソッドで変える。
 
+import type { FieldRule } from "../reading/extract.ts";
 import { correct, squash, type Correction } from "../reading/corrector.ts";
 import { Dictionary, emptyDictionary, type DictionaryData } from "../reading/dictionary.ts";
 import { EventBus } from "./events.ts";
@@ -79,6 +80,8 @@ export class Store {
   readonly bus = new EventBus();
   settings: Settings = { ...DEFAULTS, ...load<Partial<Settings>>("settings", {}) };
   readonly dictionary: Dictionary;
+  /** 写真から自動で拾う項目 */
+  fieldRules: FieldRule[] = load<FieldRule[]>("fields", []);
   pages: Page[] = [];
   currentKey = 0;
   selectedLine: number | null = null;
@@ -108,6 +111,8 @@ export class Store {
     this.bus.emit("settings");
     if ("writer" in change || "noiseLimit" in change) this.bus.emit("results");
   }
+
+  setFieldRules(rules: FieldRule[]): void { this.fieldRules = rules; save("fields", rules); this.bus.emit("fields"); }
 
   get current(): Page | null { return this.pages.find((p) => p.key === this.currentKey) ?? null; }
 

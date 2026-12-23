@@ -14,10 +14,10 @@ export interface Backend {
   findWhite(id: number, page: number, tolerance: number): Promise<Rect[]>;
   recognize(job: number, id: number, page: number, options: OcrOptions, onProgress: (p: Progress) => void): Promise<PageResult>;
   cancel(job: number): Promise<void>;
-  /** 名前を付けた PDF の保存先を選ぶ。取りやめたら null */
+  /** 名前を付けたファイル の保存先を選ぶ。取りやめたら null */
   pickFolder(): Promise<string | null>;
-  /** 選んだ保存先へ PDF の写しを書く。page が null なら全ページ。戻り値は付いた名前 */
-  savePdf(id: number, page: number | null, name: string): Promise<string>;
+  /** 選んだ保存先へファイルの写しを書く。page が null なら全ページ。戻り値は付いた名前 */
+  saveCopy(id: number, page: number | null, name: string): Promise<string>;
   /** 保存した場所。取りやめたら null */
   save(name: string, data: string | Uint8Array<ArrayBuffer>): Promise<string | null>;
 }

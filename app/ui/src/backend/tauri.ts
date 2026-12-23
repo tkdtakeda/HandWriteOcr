@@ -27,7 +27,7 @@ export class TauriBackend implements Backend {
   };
   cancel: Backend["cancel"] = (job) => invoke("cancel", { job });
   pickFolder: Backend["pickFolder"] = () => invoke("pick_folder");
-  savePdf: Backend["savePdf"] = (id, page, name) => invoke("save_pdf", { id, page, name });
+  saveCopy: Backend["saveCopy"] = (id, page, name) => invoke("save_copy", { id, page, name });
   save: Backend["save"] = (name, data) =>
     // 中身はバイト列のまま渡す。見出しには英数字しか使えないので、名前は符号化する
     invoke("save_file", typeof data === "string" ? new TextEncoder().encode(data) : data, { headers: { "x-file-name": encodeURIComponent(name) } });

@@ -1,7 +1,7 @@
-// 「範囲」「読み方」「表示」のパネル
+// 「範囲」「読み方」のパネル
 
 import { h, icon } from "../core/dom.ts";
-import type { Density, RegionMode } from "../core/settings.ts";
+import type { RegionMode } from "../core/settings.ts";
 import type { DeviceChoice, Direction, EmbeddedMode, EngineMode, Quality } from "../core/types.ts";
 import { group, register, segmented } from "./panels.ts";
 
@@ -145,21 +145,6 @@ register({
         ] : [h("p", { class: "note" }, ctx.backend.isDemo ? "見本では計測できません" : "まだ測っていません")]));
     };
     store.bus.on(["settings", "status", "job"], render);
-    render();
-  },
-});
-
-export const displayPanel = (): void => register({
-  id: "display", label: "表示", icon: "text-height",
-  mount(body, { store }) {
-    const density = segmented<Density>("文字と余白", [
-      { value: "compact", label: "コンパクト", note: "一度に多くの行を見たいとき。" },
-      { value: "standard", label: "標準" },
-      { value: "comfortable", label: "ゆったり", note: "読みやすさ・押しやすさを優先します。" },
-    ], () => store.settings.density, (v) => store.set({ density: v }));
-    body.append(group("文字と余白", density.el));
-    const render = () => { density.sync(); document.documentElement.dataset.density = store.settings.density; };
-    store.bus.on("settings", render);
     render();
   },
 });

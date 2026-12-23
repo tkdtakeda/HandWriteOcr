@@ -234,6 +234,46 @@ await step("名付け：読み取った文字から PDF の名前を作る", asy
   await page.getByRole("button", { name: /保存先を選んで \d+ 件を保存/ }).click();
   await toast("配布版で使えます").waitFor();
 });
+await step("項目：位置の違う写真から、品番や担当を自動で拾う", async () => {
+  await rail("範囲");
+  await page.getByRole("radio", { name: "全体" }).click();
+  for (const p of ["汚れの写真", "付せん 4 枚の写真"]) { await openPage(p); await page.getByRole("button", { name: /このページ(だけ|を)読/ }).click(); await page.waitForFunction(() => document.querySelector(".line__input") && !document.querySelector(".job:not([hidden])")); }
+  await rail("項目");
+  await page.getByLabel("項目の名前").fill("担当"); await page.keyboard.press("Enter");
+  await page.getByRole("radio", { name: "見出しの右" }).click();
+  await page.getByLabel("手がかり").fill("担当");
+  await page.getByText("今のページで見つかる文字：田中").waitFor();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "今のページ：田中" }).waitFor();
+  await openPage("汚れの写真"); await rail("項目");
+  await page.getByRole("radio", { name: "文字の形" }).click();
+  await page.getByLabel("項目の名前").fill("現場番号"); await page.keyboard.press("Enter");
+  await page.keyboard.type("B-999");
+  await page.getByText("今のページで見つかる文字：A-105").waitFor();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "今のページ：A-105" }).waitFor();
+  await page.screenshot({ path: join(shots ?? tmpdir(), "fields.png") });
+});
+await step("名付け：写真も、拾った項目と撮影日で名前を付けられる", async () => {
+  await rail("名付け");
+  await page.getByRole("radio", { name: "写真だけ" }).click();
+  await page.getByLabel("名前の決め方", { exact: true }).fill("{撮影日}_{現場番号}");
+  await page.waitForFunction(() => [...document.querySelectorAll(".naming input")].some((i) => i.value === "20261222_A-105"));
+  if (shots) await page.screenshot({ path: join(shots, "naming-photo.png") });
+});
+await step("設定をまとめて書き出し、消してから取り込むと元に戻る", async () => {
+  await rail("設定");
+  const [d] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "まとめて書き出す" }).click()]);
+  const path = await d.path();
+  await rail("項目");
+  await page.getByRole("button", { name: "項目「担当」を消す" }).click();
+  await rail("設定");
+  await page.getByLabel("まとめた設定のファイル").setInputFiles({ name: "設定.json", mimeType: "application/json", buffer: readFileSync(path) });
+  await toast("設定を取り込みました").waitFor();
+  if (shots) await page.screenshot({ path: join(shots, "settings.png") });
+  await rail("項目");
+  await page.getByRole("button", { name: "項目「担当」を消す" }).waitFor();
+});
 await step("縦書きは右の行から並ぶ", async () => {
   await rail("範囲");
   await page.getByRole("radio", { name: "全体" }).click();
@@ -250,7 +290,7 @@ await step("使い方を言葉で探せる", async () => {
 });
 await step("表示密度を変えても画面全体はスクロールしない", async () => {
   await page.evaluate(() => document.querySelector("dialog").close());
-  await rail("表示");
+  await rail("設定");
   for (const d of ["ゆったり", "コンパクト", "標準"]) {
     await page.getByRole("radio", { name: d }).click();
     assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth), d);

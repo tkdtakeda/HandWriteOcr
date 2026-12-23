@@ -20,7 +20,7 @@ fn main() {
             commands::cancel,
             commands::save_file,
             commands::pick_folder,
-            commands::save_pdf,
+            commands::save_copy,
         ])
         .run(tauri::generate_context!())
         .expect("画面を起動できませんでした");

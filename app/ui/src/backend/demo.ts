@@ -46,8 +46,8 @@ export class DemoBackend implements Backend {
     return structuredClone({ ...result, lines, metrics: { ...(options.regions.length ? whiteMetrics : result.metrics), lineCount: lines.length } });
   };
   cancel: Backend["cancel"] = async (job) => { this.cancelled.add(job); };
-  pickFolder: Backend["pickFolder"] = async () => { throw new Error("名前を付けた PDF の保存は、配布版で使えます（この画面は見本です）"); };
-  savePdf: Backend["savePdf"] = async () => { throw new Error(ONLY_IN_APP); };
+  pickFolder: Backend["pickFolder"] = async () => { throw new Error("名前を付けたファイル の保存は、配布版で使えます（この画面は見本です）"); };
+  saveCopy: Backend["saveCopy"] = async () => { throw new Error(ONLY_IN_APP); };
   save: Backend["save"] = async (name, data) => {
     const url = URL.createObjectURL(new Blob([data]));
     const a = Object.assign(document.createElement("a"), { href: url, download: name });

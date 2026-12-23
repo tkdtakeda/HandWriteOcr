@@ -363,20 +363,20 @@ export class Actions {
     } catch (e) { this.notify({ kind: "error", text: message(e) }); }
   }
 
-  /** 保存先を選び、名前を付けた PDF の写しを書く。1 件の失敗で残りを止めない */
+  /** 保存先を選び、名前を付けたファイルの写しを書く。1 件の失敗で残りを止めない */
   async saveNamed(files: NamedFile[], onProgress: (done: number) => void): Promise<void> {
     try {
       const folder = await this.backend.pickFolder();
       if (!folder) return;
       const failed: string[] = [];
       for (const [i, f] of files.entries()) {
-        try { await this.backend.savePdf(f.docId, f.page, f.name); }
-        catch (e) { failed.push(`${f.name}.pdf：${message(e)}`); }
+        try { await this.backend.saveCopy(f.docId, f.page, f.name); }
+        catch (e) { failed.push(`${f.name}：${message(e)}`); }
         onProgress(i + 1);
       }
       const ok = files.length - failed.length;
       if (failed.length) this.notify({ kind: "error", text: `${ok} 件を保存し、${failed.length} 件は保存できませんでした：${folder}`, detail: failed.join("\n") });
-      else this.notify({ kind: "success", text: `${ok} 件の PDF を保存しました：${folder}` });
+      else this.notify({ kind: "success", text: `${ok} 件を保存しました：${folder}` });
     } catch (e) { this.notify({ kind: "error", text: message(e) }); }
   }
 }

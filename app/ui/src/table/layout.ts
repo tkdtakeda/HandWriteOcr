@@ -47,7 +47,7 @@ export function boxOf(p: Size, angle: number, line: TextLine): Box {
 const median = (v: number[]): number => { const s = [...v].sort((a, b) => a - b); return s[Math.floor(s.length / 2)] ?? 0; };
 const MAX_ANGLE = Math.PI / 9;
 
-function tilt(lines: TextLine[]): number {
+export function tilt(lines: TextLine[]): number {
   const angles = lines.flatMap(({ quad: [a, b, , d] }) => {
     const [w, h] = [Math.hypot(b![0] - a![0], b![1] - a![1]), Math.hypot(d![0] - a![0], d![1] - a![1])];
     return w > h * 1.5 ? [Math.atan2(b![1] - a![1], b![0] - a![0])] : []; // 短い語は傾きが当てにならない

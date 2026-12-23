@@ -118,3 +118,4 @@
 .naming__from { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .naming span { font-size: var(--font-size-small); }
 .naming span > i { margin-right: var(--space-1); }
+.grow { flex: 1; min-width: 0; }

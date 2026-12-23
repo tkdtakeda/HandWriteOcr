@@ -33,13 +33,18 @@ impl Document {
         self.is_pdf
     }
 
-    /// PDF の中身。ページを指定すると、その 1 ページだけの PDF にする。画面での回転は含めない
-    pub fn pdf_bytes(&self, page: Option<usize>) -> Result<Vec<u8>> {
-        anyhow::ensure!(self.is_pdf, "PDF ではありません");
-        match page {
-            Some(i) if self.sizes.len() > 1 => pdf::extract_page(&self.bytes, i),
-            _ => Ok(self.bytes.clone()),
+    /// 写しとして保存する中身と拡張子。PDF はページを指定すると、その 1 ページだけの PDF にする。画面での回転は含めない
+    pub fn copy_bytes(&self, page: Option<usize>) -> Result<(Vec<u8>, &'static str)> {
+        if !self.is_pdf {
+            // 名前の拡張子は間違っていることがあるので、中身から決める
+            let format = image::guess_format(&self.bytes)?;
+            let ext = format.extensions_str().first().context("画像の形式が分かりません")?;
+            return Ok((self.bytes.clone(), ext));
         }
+        Ok(match page {
+            Some(i) if self.sizes.len() > 1 => (pdf::extract_page(&self.bytes, i)?, "pdf"),
+            _ => (self.bytes.clone(), "pdf"),
+        })
     }
 
     pub fn pages(&self) -> Vec<PageInfo> {

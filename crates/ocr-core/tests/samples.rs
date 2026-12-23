@@ -129,10 +129,17 @@ fn cancel_stops_with_a_clear_message() {
 fn one_page_pdf_keeps_its_embedded_text() {
     let Some(_) = engine() else { return };
     let doc = Document::open(std::fs::read(root().join("app/ui/public/samples/form-embedded.pdf")).unwrap()).unwrap();
-    let one = Document::open(doc.pdf_bytes(Some(1)).unwrap()).unwrap();
+    let one = Document::open(doc.copy_bytes(Some(1)).unwrap().0).unwrap();
     assert_eq!(one.pages().len(), 1);
     let texts = |d: &Document, i| d.embedded(i).unwrap().unwrap().good.into_iter().map(|l| l.text).collect::<Vec<_>>();
     assert!(!texts(&one, 0).is_empty());
     assert_eq!(texts(&one, 0), texts(&doc, 1));
-    assert_eq!(doc.pdf_bytes(None).unwrap(), std::fs::read(root().join("app/ui/public/samples/form-embedded.pdf")).unwrap());
+    assert_eq!(doc.copy_bytes(None).unwrap().0, std::fs::read(root().join("app/ui/public/samples/form-embedded.pdf")).unwrap());
+}
+
+#[test]
+fn photo_copy_is_the_original_with_its_real_extension() {
+    let bytes = std::fs::read(root().join("app/ui/public/samples/photo-dirt.jpg")).unwrap();
+    let doc = Document::open(bytes.clone()).unwrap();
+    assert_eq!(doc.copy_bytes(None).unwrap(), (bytes, "jpg"));
 }

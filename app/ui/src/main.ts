@@ -24,11 +24,12 @@ import "./ui/panel-files.ts";
 import "./ui/panel-reading.ts";
 import "./ui/panel-dictionary.ts";
 import "./ui/panel-templates.ts";
+import "./ui/panel-fields.ts";
 import "./ui/panel-naming.ts";
 import "./ui/panel-search.ts";
 import "./ui/panel-timing.ts";
 import { samplesPanel } from "./ui/panel-files.ts";
-import { displayPanel } from "./ui/panel-reading.ts";
+import { settingsPanel } from "./ui/panel-settings.ts";
 import { createPanels } from "./ui/panels.ts";
 import { createResults } from "./ui/results.ts";
 import { createToasts } from "./ui/toast.ts";
@@ -80,7 +81,7 @@ window.addEventListener("keydown", (e) => {
 
 // ── 画面の組み立て ──
 samplesPanel();
-displayPanel();
+settingsPanel();
 const context: Context = { store, actions, backend, history, keeper, templates, notify, pickFiles: () => picker.click(), pickFolder: () => folderPicker.click(), focusLine: () => {} };
 createTopbar(byId("topbar"), context);
 createPanels(byId("rail"), byId("side"), context, createManual());

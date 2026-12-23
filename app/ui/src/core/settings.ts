@@ -22,15 +22,16 @@ export interface Settings {
   openPanel: string;
   /** 新しく読み込むファイルに使う様式の名前。空なら使わない */
   autoTemplate: string;
-  /** PDF に付ける名前の決め方。{項目名} が読み取った文字に変わる。空なら自動 */
+  /** ファイルに付ける名前の決め方。{項目名} が読み取った文字に変わる。空なら自動 */
   namingRule: string;
   /** 複数ページの PDF を 1 ページずつに分けて保存するか */
   namingSplit: boolean;
+  namingTarget: "all" | "pdf" | "photo";
 }
 
 export const DEFAULTS: Settings = {
   device: "auto", engine: "compare", quality: "standard", embedded: "auto", detectSize: 1280, direction: "auto",
-  regionMode: "all", whiteTolerance: 0.45, noiseLimit: 0.5, writer: "", density: "standard", keepResults: true, openPanel: "", autoTemplate: "", namingRule: "", namingSplit: false,
+  regionMode: "all", whiteTolerance: 0.45, noiseLimit: 0.5, writer: "", density: "standard", keepResults: true, openPanel: "", autoTemplate: "", namingRule: "", namingSplit: false, namingTarget: "all",
 };
 
 const PREFIX = "hwocr.";

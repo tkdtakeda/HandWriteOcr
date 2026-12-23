@@ -1,7 +1,8 @@
-// 名付け：読み取った文字を名前にして、PDF の写しをまとめて保存する。
+// 名付け：読み取った文字を名前にして、PDF と写真の写しをまとめて保存する。
 
 import { h, icon } from "../core/dom.ts";
-import { defaultRule, duplicates, parts, planNames, safeName, type NamedFile } from "../output/naming.ts";
+import { fieldsOf } from "../output/fields.ts";
+import { defaultRule, duplicates, parts, planNames, safeName, type NamedFile, type Target } from "../output/naming.ts";
 import { group, register, segmented, whenIdle } from "./panels.ts";
 
 /** 一度に並べる件数。多すぎると目で追えず、表示も遅くなる。保存は全件が対象 */
@@ -31,16 +32,21 @@ register({
       { value: 1, label: "1 ページずつ", note: "複数ページの PDF を 1 ページずつに分け、それぞれに名前を付けます。" },
     ], () => Number(store.settings.namingSplit), (v) => store.set({ namingSplit: v === 1 }));
 
+    const target = segmented<Target>("対象", [{ value: "all", label: "両方" }, { value: "pdf", label: "PDF だけ" }, { value: "photo", label: "写真だけ" }], () => store.settings.namingTarget, (v) => store.set({ namingTarget: v }));
+
     // ── 一覧 ──
     const summary = h("p", { class: "count", role: "status" });
     const list = h("ul", { class: "naming" });
     const save = h("button", { class: "button", onclick: () => void run() });
-    const note = h("p", { class: "note" }, "元の PDF は変えずに、新しい名前の写しを保存します。同じ名前があれば (2) のように番号を足します。");
+    const note = h("p", { class: "note" }, "元のファイルは変えずに、新しい名前の写しを保存します。同じ名前があれば (2) のように番号を足します。");
 
-    const pdfs = () => store.pages.filter((p) => p.isPdf);
-    const plan = (): NamedFile[] => planNames(pdfs().filter((p) => p.result), (p) => store.lines(p).filter((l) => !l.noise), store.settings.namingRule || defaultRule(pdfs()), store.settings.namingSplit, edited);
+    /** 両方あるときだけ、対象を選べるようにする */
+    const mixed = () => new Set(store.pages.map((p) => p.isPdf)).size > 1;
+    const targets = () => store.pages.filter((p) => !mixed() || store.settings.namingTarget === "all" || p.isPdf === (store.settings.namingTarget === "pdf"));
+    const ruleNames = () => store.fieldRules.map((r) => r.name);
+    const plan = (): NamedFile[] => planNames(targets().filter((p) => p.result), (p) => { const lines = store.lines(p).filter((l) => !l.noise); return { lines, fields: fieldsOf(p, lines, store.fieldRules) }; }, store.settings.namingRule || defaultRule(targets(), ruleNames()), store.settings.namingSplit, edited);
     /** 全ページを読み終えていないファイルは、名前が後から変わりうるので除く */
-    const ready = (files: NamedFile[]) => files.filter((f) => f.name && (f.page !== null || f.pages.length === pdfs().filter((p) => p.docId === f.docId).length));
+    const ready = (files: NamedFile[]) => files.filter((f) => f.name && (f.page !== null || f.pages.length === store.pages.filter((p) => p.docId === f.docId).length));
 
     const run = async () => {
       const files = ready(plan());
@@ -72,17 +78,20 @@ register({
       const warn = f.missing.length ? `「${f.missing.join("」「")}」の文字が見つかりません` : f.unsure ? "要確認の文字を含みます" : twins.has(f.name.toLowerCase()) ? "同じ名前があります。番号を足して保存します" : "";
       return h("li", {},
         h("button", { class: "link naming__from", title: "このページを見る", onclick: () => store.show(f.pages[0]!.key) }, f.original),
-        h("div", { class: "pair" }, icon("arrow-right"), input, h("span", { class: "muted" }, ".pdf")),
+        h("div", { class: "pair" }, icon("arrow-right"), input, h("span", { class: "muted" }, f.ext && `.${f.ext}`)),
         warn ? h("span", { class: "warn-text" }, icon("circle-question"), warn) : edited.has(f.key) ? h("span", { class: "muted" }, icon("keyboard"), "手で入力") : null);
     };
 
     const render = () => {
       if (!body.isConnected) return;
       unit.sync();
-      const all = pdfs();
-      const now = store.settings.namingRule || defaultRule(all);
+      const all = targets();
+      target.sync();
+      target.el.hidden = !mixed();
+      unit.el.hidden = !all.some((p) => p.isPdf && p.pageCount > 1);
+      const now = store.settings.namingRule || defaultRule(all, ruleNames());
       if (document.activeElement !== rule) rule.value = now;
-      chips.replaceChildren(...parts(all).map((p) => h("button", { class: "chip", title: "名前に足す", onmousedown: (e: Event) => e.preventDefault(), onclick: () => put(p) }, `＋ ${p}`)));
+      chips.replaceChildren(...parts(all, ruleNames()).map((p) => h("button", { class: "chip", title: "名前に足す", onmousedown: (e: Event) => e.preventDefault(), onclick: () => put(p) }, `＋ ${p}`)));
       // 入力している途中の欄を、読み取りの進みで消さない
       const typing = list.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement && !saving;
       const files = plan();
@@ -90,15 +99,15 @@ register({
       const twins = duplicates(files);
       const unread = all.filter((p) => !p.result).length;
       const unsure = good.filter((f) => f.unsure).length;
-      summary.textContent = !all.length ? "PDF を読み込むと、ここに新しい名前が並びます"
-        : [`名前が決まった PDF ${good.length} 件`, files.length > good.length ? `決まらない ${files.length - good.length} 件` : "", unsure ? `要確認を含む ${unsure} 件` : "", unread ? `未読 ${unread} ページ（先に読み取ってください）` : ""].filter(Boolean).join("／");
+      summary.textContent = !all.length ? "写真か PDF を読み込むと、ここに新しい名前が並びます"
+        : [`名前が決まったファイル ${good.length} 件`, files.length > good.length ? `決まらない ${files.length - good.length} 件` : "", unsure ? `要確認を含む ${unsure} 件` : "", unread ? `未読 ${unread} ページ（先に読み取ってください）` : ""].filter(Boolean).join("／");
       if (!typing) list.replaceChildren(...files.slice(0, MAX_ROWS).map((f) => row(f, twins)), ...(files.length > MAX_ROWS ? [h("li", { class: "note" }, `先頭の ${MAX_ROWS} 件を表示しています。保存は全件が対象です`)] : []));
       save.disabled = !good.length || Boolean(saving || store.job || store.loading);
       save.replaceChildren(icon(saving ? "spinner" : "folder-open", saving ? "fa-spin" : ""), saving ? `保存中 ${saving.done} / ${saving.total} 件` : `保存先を選んで ${good.length} 件を保存`);
     };
 
-    body.append(group("名前の決め方", rule, chips, unit.el), group("新しい名前", summary, save, note, list));
-    store.bus.on(["pages", "results", "regions", "line", "settings", "dictionary", "job"], whenIdle(render));
+    body.append(group("名前の決め方", rule, chips, target.el, unit.el), group("新しい名前", summary, save, note, list));
+    store.bus.on(["pages", "results", "regions", "line", "settings", "dictionary", "job", "fields"], whenIdle(render));
     render();
   },
 });
