@@ -91,9 +91,9 @@ const steps = [
   ["必要なツールを確認", checkTools],
   ["モデルと実行部品を取得（初回のみ約 300 MB）", () => run(process.execPath, [join("scripts", "fetch-runtime.mjs")])],
   ["画面を作成", buildUi],
-  ["本体を作成（初回は数分かかります）", () => run("cargo", ["build", "--release", "--locked", "-p", "ocr-core", "-p", "handwrite-ocr", "--features", "handwrite-ocr/custom-protocol"])],
+  ["本体を作成（初回は数分かかります）", () => run("cargo", ["build", "--target-dir", "target", "--release", "--locked", "-p", "ocr-core", "-p", "handwrite-ocr", "--features", "handwrite-ocr/custom-protocol"])],
   ["手書き用モデルの下ごしらえ", prepareModels],
-  ...(options.has("--test") ? [["テスト", () => { run("npm", ["test"], ui); run("cargo", ["test", "--release", "--locked", "-p", "ocr-core"]); }]] : []),
+  ...(options.has("--test") ? [["テスト", () => { run("npm", ["test"], ui); run("cargo", ["test", "--target-dir", "target", "--release", "--locked", "-p", "ocr-core"]); }]] : []),
   ["配布フォルダーを作成", packageApp],
 ];
 
