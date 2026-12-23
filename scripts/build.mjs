@@ -1,10 +1,11 @@
 // build.bat の中身。必要なツールを確かめ、取得 → 画面 → 本体 → 下ごしらえ → 配布フォルダーの順に進める。
 // 途中で失敗したら止まり、理由と次にすることを表示する。何度実行しても、済んだ工程は短時間で終わる。
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { remove } from "./folders.mjs";
+import { fingerprint, UI_STAMP, uiIsFresh, uiState } from "./ui-state.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ui = join(root, "app", "ui");
@@ -19,7 +20,7 @@ function run(command, args, cwd = root) {
   const r = command === "npm" && windows
     ? spawnSync(`npm ${args.join(" ")}`, { cwd, stdio: "inherit", shell: true })
     : spawnSync(command, args, { cwd, stdio: "inherit" });
-  if (r.error || r.status !== 0) throw new BuildError(`「${command} ${args.join(" ")}」が失敗しました。すぐ上の表示が原因です`);
+  if (r.error || r.status !== 0) throw new BuildError(`「${command} ${args.join(" ")}」が失敗しました（${r.error?.message ?? `終了コード ${r.status ?? r.signal}`}）。すぐ上に表示があれば、それが原因です`);
 }
 const output = (command, args) => {
   const r = spawnSync(command, args, { encoding: "utf8" });
@@ -45,33 +46,20 @@ function checkTools() {
   console.log(`  Node.js ${process.versions.node} / Rust ${version[1]}.${version[2]}`);
 }
 
-/** 中身から求めた値。日時ではなく中身で比べるので、ZIP の展開や git の切り替えに影響されない */
-function fingerprint(paths) {
-  const hash = createHash("sha256");
-  const add = (path) => {
-    if (statSync(path).isDirectory()) for (const name of readdirSync(path).sort()) add(join(path, name));
-    else hash.update(relative(ui, path)).update("\0").update(readFileSync(path));
-  };
-  for (const p of paths) add(join(ui, p));
-  return hash.digest("hex");
-}
-
 /** 前回から入力が変わっていなければ省く */
 function whenChanged(stamp, inputs, work) {
   const now = fingerprint(inputs);
   if (existsSync(stamp) && readFileSync(stamp, "utf8") === now) return console.log("  変更なしのため省略");
-  rmSync(stamp, { force: true });
+  remove(stamp);
   work();
   writeFileSync(stamp, now);
 }
 
 function buildUi() {
-  const modules = join(ui, "node_modules");
-  whenChanged(join(modules, ".install-stamp"), ["package-lock.json"], () => run("npm", ["ci", "--no-audit", "--no-fund"], ui));
-  // 画面を書き直すと本体まで作り直しになるため、変更があるときだけ作る
-  const stamp = join(modules, ".ui-stamp");
-  if (!existsSync(join(ui, "dist", "app.js"))) rmSync(stamp, { force: true });
-  whenChanged(stamp, ["package-lock.json", "package.json", "tsconfig.json", "build.mjs", "src", "public"], () => run("npm", ["run", "build"], ui));
+  if (uiIsFresh()) return console.log("  作成ずみの画面を使います（ソースに変更なし）");
+  whenChanged(join(ui, "node_modules", ".install-stamp"), ["package-lock.json"], () => run("npm", ["ci", "--no-audit", "--no-fund"], ui));
+  run("npm", ["run", "build"], ui);
+  writeFileSync(UI_STAMP, `${uiState()}\n`);
 }
 
 function prepareModels() {
@@ -98,8 +86,8 @@ const steps = [
 ];
 
 try {
-  // 取得ずみのモデル（runtime/）は残し、作り直せるものだけを消す
-  if (options.has("--clean")) for (const d of ["target", "dist", join("app", "ui", "node_modules"), join("app", "ui", "dist")]) rmSync(join(root, d), { recursive: true, force: true });
+  // 取得ずみのモデル（runtime/）と、ソースに含まれる画面（app/ui/dist）は残し、作り直せるものだけを消す
+  if (options.has("--clean")) for (const d of ["target", "dist", join("app", "ui", "node_modules")]) remove(join(root, d));
   const start = Date.now();
   for (const [i, [name, step]] of steps.entries()) {
     console.log(`\n[${i + 1}/${steps.length}] ${name}`);

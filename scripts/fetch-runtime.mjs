@@ -3,12 +3,13 @@
 // 使い方: node scripts/fetch-runtime.mjs
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { copyFileSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
+import { remove } from "./folders.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const MODELS = join(ROOT, "runtime", "models");
@@ -97,6 +98,6 @@ try {
     for (const [from, to] of Object.entries(a.pick)) copyFileSync(join(dir, from), join(NATIVE, to));
   }
 } finally {
-  rmSync(work, { recursive: true, force: true });
+  remove(work);
 }
 console.log("  runtime/ の準備ができました");

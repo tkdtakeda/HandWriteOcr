@@ -1,17 +1,18 @@
 // 配布フォルダー dist/HandWriteOcr を作る。中身をそのまま ZIP にして配る。
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { copyFolder, remove } from "./folders.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "dist", "HandWriteOcr");
 const exe = process.platform === "win32" ? ".exe" : "";
-rmSync(out, { recursive: true, force: true });
+remove(out);
 mkdirSync(join(out, "runtime", "models"), { recursive: true });
 
 copyFileSync(join(root, "target", "release", `handwrite-ocr${exe}`), join(out, `HandWriteOcr${exe}`));
 copyFileSync(join(root, "target", "release", `ocr-cli${exe}`), join(out, `ocr-cli${exe}`));
-cpSync(join(root, "runtime", "native"), join(out, "runtime", "native"), { recursive: true });
+copyFolder(join(root, "runtime", "native"), join(out, "runtime", "native"));
 
 const models = readdirSync(join(root, "runtime", "models"));
 for (const name of models) {
