@@ -72,6 +72,9 @@ export interface JobState {
   cancelling: boolean;
 }
 
+/** ファイルを開いている途中 */
+export interface LoadState { done: number; total: number; cancelling: boolean }
+
 export class Store {
   readonly bus = new EventBus();
   settings: Settings = { ...DEFAULTS, ...load<Partial<Settings>>("settings", {}) };
@@ -85,6 +88,7 @@ export class Store {
   focusedTableLine = "";
   onlyCheck = false;
   job: JobState | null = null;
+  loading: LoadState | null = null;
   status: Status | null = null;
   statusError = "";
   private nextKey = 1;
@@ -114,7 +118,8 @@ export class Store {
     }));
     this.pages.push(...added);
     this.bus.emit("pages");
-    if (added[0]) this.show(added[0].key);
+    // 続けて読み込んでいる間に、見ているページが次々変わらないようにする
+    if (added[0] && !(this.loading && this.loading.done && this.current)) this.show(added[0].key);
     return added;
   }
 

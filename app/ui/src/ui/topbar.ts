@@ -35,7 +35,7 @@ export function createTopbar(root: HTMLElement, ctx: Context): void {
   };
 
   const render = () => {
-    const job = store.job;
+    const job = store.job ?? store.loading;
     const c: Cta = job
       ? { label: job.cancelling ? "中止処理中" : "中止する", icon: job.cancelling ? "hourglass-half" : "stop", run: () => actions.cancel() }
       : next();
@@ -52,20 +52,29 @@ export function createTopbar(root: HTMLElement, ctx: Context): void {
   };
 
   const renderJob = () => {
-    const job = store.job;
-    jobBox.hidden = !job;
+    const { job, loading } = store;
+    jobBox.hidden = !job && !loading;
+    if (loading) {
+      jobBox.replaceChildren(
+        h("div", { class: "job__text" }, h("b", {}, `読み込み中 ${loading.done} / ${loading.total} 件`)),
+        h("div", { class: "bar" }, h("div", { style: `width:${(loading.done / loading.total) * 100}%` })));
+      return;
+    }
     if (!job) return;
     const quiet = Date.now() - job.updatedAt;
     const inner = job.count ? job.done / job.count : 0;
     // 1 ページの中は「活字」「手書き」で段階が変わり総量が読めないため、割合はページ数だけで出す
     const ratio = (job.current - 1) / job.total;
     const seconds = Math.floor((Date.now() - job.startedAt) / 1000);
+    // 1 ページ目はモデルの準備を含んで長いので、2 ページ終わってから見積もる
+    const finished = job.current - 1;
+    const left = finished >= 2 && !job.cancelling ? Math.ceil(((seconds / finished) * (job.total - finished)) / 10) * 10 : 0;
     jobBox.replaceChildren(
       h("div", { class: "job__text" },
         icon("spinner", "fa-spin"),
         h("b", {}, job.cancelling ? "中止処理中" : `${job.current} / ${job.total} ページ目`),
         h("span", {}, `${STAGES[job.stage] ?? job.stage}${job.count ? ` ${job.done} / ${job.count}` : ""}`),
-        h("span", { class: "muted" }, `経過 ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`),
+        h("span", { class: "muted" }, `経過 ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}${left ? `　残り約 ${left < 60 ? `${left} 秒` : `${Math.ceil(left / 60)} 分`}` : ""}`),
         quiet > STALL_MS ? h("span", { class: "warn-text" }, icon("triangle-exclamation"), `${clock(new Date(job.updatedAt))} から進捗が更新されていません`) : null),
       h("div", { class: `bar${job.total === 1 && !job.count ? " bar--unknown" : ""}` },
         h("div", { style: `width:${Math.round((job.total === 1 ? inner : ratio) * 100)}%` })));

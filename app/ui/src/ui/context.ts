@@ -17,6 +17,8 @@ export interface Context {
   notify: Notify;
   /** ファイル選択の窓を開く */
   pickFiles: () => void;
+  /** フォルダー選択の窓を開く */
+  pickFolder: () => void;
   /** 選んだ行の入力欄へ移る */
   focusLine: () => void;
 }

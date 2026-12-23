@@ -2,8 +2,11 @@ import { h, icon } from "../core/dom.ts";
 import { KEEP_LIMIT } from "../core/keeper.ts";
 import { SAMPLES } from "../core/samples.ts";
 import type { Page } from "../core/store.ts";
-import { group, register, segmented } from "./panels.ts";
+import { group, register, segmented, whenIdle } from "./panels.ts";
 
+type Filter = "all" | "new" | "check" | "failed";
+/** このページ数から、しぼり込みを出す */
+const FILTER_FROM = 8;
 const STATUS: Record<Page["status"], [string, string]> = {
   new: ["circle", "未読"], waiting: ["clock", "順番待ち"], running: ["spinner", "読み取り中"], done: ["circle-check", "読み取りずみ"], failed: ["circle-xmark", "失敗"],
 };
@@ -15,23 +18,37 @@ register({
     const { store, actions } = ctx;
     const list = h("ul", { class: "pages" });
     const tools = h("div", { class: "row" });
+    // ── しぼり込み。枚数が多いときだけ出す ──
+    const filters = h("div", { class: "chips" });
+    let filter: Filter = "all";
+    const FILTERS: [Filter, string, (p: Page) => boolean][] = [
+      ["all", "すべて", () => true], ["new", "未読", (p) => !p.result && p.status !== "failed"],
+      ["check", "要確認", (p) => checks(p) > 0], ["failed", "失敗", (p) => p.status === "failed"],
+    ];
+    const checks = (p: Page) => (p.result ? store.lines(p).filter((l) => l.needsCheck).length : 0);
+
     const render = () => {
-      const busy = Boolean(store.job);
-      list.replaceChildren(...store.pages.map((p) => {
+      const busy = Boolean(store.job || store.loading);
+      const counts = FILTERS.map(([id, label, match]) => ({ id, label, match, n: store.pages.filter(match).length }));
+      const now = counts.find((c) => c.id === filter && c.n) ?? counts[0]!;
+      filters.hidden = store.pages.length < FILTER_FROM;
+      filters.replaceChildren(...counts.filter((c) => c.n || c.id === "all").map((c) => h("button", { class: "chip", "aria-pressed": String(c === now), onclick: () => { filter = c.id; render(); } }, `${c.label} ${c.n}`)));
+      list.replaceChildren(...store.pages.filter(filters.hidden ? () => true : now.match).map((p) => {
         const [name, label] = STATUS[p.status];
-        const check = p.result ? store.lines(p).filter((l) => l.needsCheck).length : 0;
+        const check = checks(p);
         return h("li", { class: `page is-${p.status}${p.key === store.currentKey ? " is-current" : ""}` },
           h("button", { class: "page__open", "aria-current": p.key === store.currentKey ? "true" : undefined, onclick: () => store.show(p.key) },
-            h("b", {}, p.name, p.pageCount > 1 ? `　${p.index + 1}/${p.pageCount}` : ""),
+            h("b", { title: p.name }, p.name, p.pageCount > 1 ? `　${p.index + 1}/${p.pageCount}` : ""),
             h("span", { class: "muted" }, icon(name, p.status === "running" ? "fa-spin" : ""), store.isStale(p) ? "設定が変わりました" : label, check ? `・要確認 ${check}` : "", p.restored ? "・前回の続き" : "", p.isSample ? "・サンプル" : "")),
           p.index === 0 ? h("button", { class: "icon-button", title: "一覧から外す（元のファイルは消えません）", "aria-label": `${p.name} を一覧から外す`, disabled: busy, onclick: () => actions.removeDocument(p) }, icon("xmark")) : null);
       }));
       tools.replaceChildren(
         h("button", { class: "button button--small", onclick: ctx.pickFiles }, icon("plus"), "追加"),
+        h("button", { class: "button button--small", title: "フォルダーの中の写真と PDF をまとめて読み込みます", onclick: ctx.pickFolder }, icon("folder-plus"), "フォルダー"),
         ...(store.pages.length ? [h("button", { class: "button button--small button--quiet", disabled: busy, onclick: () => actions.clearAll() }, "すべて外す")] : []));
       if (!store.pages.length) list.replaceChildren(h("li", { class: "note" }, "まだファイルを読み込んでいません"));
     };
-    body.append(group("読み込んだページ", list, tools));
+    body.append(group("読み込んだページ", filters, list, tools));
 
     // ── 前回の続き ──
     const { keeper, notify } = ctx;
@@ -53,7 +70,7 @@ register({
     body.append(group("前回の続き", keep.el, kept, forget));
     store.bus.on(["kept", "settings"], renderKept);
     renderKept();
-    store.bus.on(["pages", "results", "job", "settings", "regions"], render);
+    store.bus.on(["pages", "results", "job", "settings", "regions"], whenIdle(render));
     render();
   },
 });

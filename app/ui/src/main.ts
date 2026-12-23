@@ -9,10 +9,12 @@ import "./styles/results.css";
 import { isTauri } from "@tauri-apps/api/core";
 import type { Backend } from "./backend/backend.ts";
 import { DemoBackend } from "./backend/demo.ts";
+import { PooledBackend } from "./backend/pooled.ts";
 import { TauriBackend } from "./backend/tauri.ts";
 import { Actions } from "./core/actions.ts";
 import { h, icon } from "./core/dom.ts";
 import { IndexedDbRecords, Keeper } from "./core/keeper.ts";
+import { fromDrop, fromList } from "./core/intake.ts";
 import { Store } from "./core/store.ts";
 import { History } from "./metrics/history.ts";
 import { Templates } from "./templates/templates.ts";
@@ -34,7 +36,7 @@ import { createViewer } from "./ui/viewer.ts";
 
 const byId = (id: string): HTMLElement => document.getElementById(id)!;
 
-const backend: Backend = isTauri() ? new TauriBackend() : new DemoBackend();
+const backend: Backend = new PooledBackend(isTauri() ? new TauriBackend() : new DemoBackend());
 const store = new Store();
 const history = new History(() => store.bus.emit("history"));
 const notify = createToasts(byId("toasts"));
@@ -44,12 +46,13 @@ const actions = new Actions(store, backend, history, keeper, templates, notify);
 
 // ── ファイルの入口（選択・ドロップ・貼り付け） ──
 const picker = h("input", { type: "file", multiple: true, hidden: true, accept: "image/png,image/jpeg,image/bmp,image/gif,image/tiff,image/webp,application/pdf,.pdf,.tif,.tiff" });
-picker.addEventListener("change", () => {
-  const files = [...(picker.files ?? [])];
-  picker.value = "";
-  void actions.openFiles(files);
+const folderPicker = h("input", { type: "file", webkitdirectory: true, hidden: true, "aria-label": "フォルダー" });
+for (const p of [picker, folderPicker]) p.addEventListener("change", () => {
+  const intake = fromList(p.files ?? []);
+  p.value = "";
+  void actions.openFiles(intake);
 });
-document.body.append(picker);
+document.body.append(picker, folderPicker);
 
 const dropHint = h("div", { class: "drop-hint", hidden: true }, icon("file-arrow-down"), h("b", {}, "ここで離すと読み込みます"));
 document.body.append(dropHint);
@@ -62,13 +65,13 @@ window.addEventListener("drop", (e) => {
   e.preventDefault();
   dragDepth = 0;
   dropHint.hidden = true;
-  void actions.openFiles([...(e.dataTransfer?.files ?? [])]);
+  if (e.dataTransfer) void fromDrop(e.dataTransfer).then((i) => actions.openFiles(i)).catch((x: unknown) => notify({ kind: "error", text: "落とされたものを読み取れませんでした", detail: String(x) }));
 });
 window.addEventListener("paste", (e) => {
   const files = [...(e.clipboardData?.files ?? [])];
   if (!files.length) return; // 文字の貼り付けは入力欄に任せる
   e.preventDefault();
-  void actions.openFiles(files);
+  void actions.openFiles(fromList(files));
 });
 window.addEventListener("keydown", (e) => {
   if (e.ctrlKey && e.key.toLowerCase() === "o") { e.preventDefault(); picker.click(); }
@@ -77,7 +80,7 @@ window.addEventListener("keydown", (e) => {
 // ── 画面の組み立て ──
 samplesPanel();
 displayPanel();
-const context: Context = { store, actions, backend, history, keeper, templates, notify, pickFiles: () => picker.click(), focusLine: () => {} };
+const context: Context = { store, actions, backend, history, keeper, templates, notify, pickFiles: () => picker.click(), pickFolder: () => folderPicker.click(), focusLine: () => {} };
 createTopbar(byId("topbar"), context);
 createPanels(byId("rail"), byId("side"), context, createManual());
 createViewer(byId("viewer"), context);

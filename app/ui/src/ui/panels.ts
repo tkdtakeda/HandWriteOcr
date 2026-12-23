@@ -71,3 +71,13 @@ export function segmented<T extends string | number>(label: string, options: { v
   sync();
   return { el: h("div", {}, row, note), sync };
 }
+
+/** 続けて何度呼ばれても、次の描画の前に 1 回だけ実行する。数百ページの一覧を作り直しすぎないため */
+export function whenIdle(run: () => void): () => void {
+  let waiting = false;
+  return () => {
+    if (waiting) return;
+    waiting = true;
+    requestAnimationFrame(() => { waiting = false; run(); });
+  };
+}

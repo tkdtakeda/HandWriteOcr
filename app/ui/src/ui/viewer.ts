@@ -216,7 +216,8 @@ export function createViewer(root: HTMLElement, ctx: Context): void {
     h("h2", {}, "写真や PDF をここに入れてください"),
     h("p", {}, "ドラッグ＆ドロップ・Ctrl+V の貼り付け・ファイル選択のどれでも入ります"),
     h("div", { class: "empty__actions" },
-      h("button", { class: "button", onclick: ctx.pickFiles }, icon("folder-open"), "ファイルを選ぶ"),
+      h("button", { class: "button", onclick: ctx.pickFiles }, icon("file-image"), "ファイルを選ぶ"),
+      h("button", { class: "button", onclick: ctx.pickFolder }, icon("folder-open"), "フォルダーごと"),
       h("button", { class: "button", onclick: () => void actions.openSamples(["photo-dirt.jpg", "photo-notes.jpg"]) }, icon("flask"), "サンプルで試す")),
     h("p", { class: "muted" }, "PNG・JPEG・BMP・GIF・TIFF・WebP・PDF　／　ファイルは外部に送信されません"));
 

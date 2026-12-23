@@ -5,6 +5,7 @@ import type { History } from "../metrics/history.ts";
 import { learn } from "../reading/learner.ts";
 import type { Notify } from "../ui/toast.ts";
 import { takenAt } from "./exif.ts";
+import type { Intake } from "./intake.ts";
 import { fileHash, type Keeper } from "./keeper.ts";
 import { SAMPLES } from "./samples.ts";
 import { fit, type Template, type Templates } from "../templates/templates.ts";
@@ -17,6 +18,8 @@ const noEdits = () => ({ confirmed: {}, removed: [], added: [] });
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 /** 読み取った行の番号と重ならないよう、手で足した行はここから数える */
 const TYPED_ID = 1_000_000;
+/** 同時に開く数。多いほど速いが、大きい写真ではその分メモリーを使う */
+const OPEN_TOGETHER = 4;
 const EMPTY_METRICS: Metrics = {
   modelLoadMs: 0, prepareMs: 0, embeddedMs: 0, detectMs: 0, printedMs: 0, handwritingMs: 0, totalMs: 0, pageWidth: 0, pageHeight: 0,
   areaRatio: 0, regionCount: 0, lineCount: 0, embeddedLines: 0, handwritingLines: 0, detectSize: 0, device: "", deviceNote: null,
@@ -38,25 +41,44 @@ export class Actions {
   }
 
   // ── ファイル ──
-  async openFiles(files: File[]): Promise<void> {
-    if (!files.length) return;
+  async openFiles({ files, skipped }: Intake): Promise<void> {
+    const { store } = this;
+    if (!files.length) {
+      if (skipped) this.notify({ kind: "warn", text: `読める形式のファイルがありませんでした（対応していない ${skipped} 件を除きました）` });
+      return;
+    }
+    if (store.loading) { this.notify({ kind: "warn", text: "ほかのファイルを読み込み中です。終わってから追加してください" }); return; }
+    const state = (store.loading = { done: 0, total: files.length, cancelling: false });
+    store.bus.emit("job");
     const failed: string[] = [];
     const restored: Page[] = [];
     let ok = 0;
-    for (const file of files) {
-      try {
-        restored.push(...(await this.openFile(file)).filter((p) => p.restored));
-        ok++;
-      } catch (e) { failed.push(`${file.name || "貼り付けた画像"}：${message(e)}`); }
+    for (let i = 0; i < files.length && !state.cancelling; i += OPEN_TOGETHER) {
+      const some = files.slice(i, i + OPEN_TOGETHER);
+      const opened = await Promise.allSettled(some.map((f) => this.prepare(f.file, f.name)));
+      const pages = opened.flatMap((r, k) => {
+        if (r.status === "fulfilled") { ok++; return r.value; }
+        failed.push(`${some[k]!.name}：${message(r.reason)}`);
+        return [];
+      });
+      restored.push(...store.addPages(pages).filter((p) => p.restored));
+      state.done += some.length;
+      store.bus.emit("job");
     }
+    store.loading = null;
+    store.bus.emit("job"); store.bus.emit("pages");
+
     if (failed.length) this.notify({ kind: "error", text: `${ok ? `${ok} 件を読み込み、` : ""}${failed.length} 件は読み込めませんでした`, detail: failed.join("\n") });
+    else if (state.cancelling) this.notify({ kind: "warn", text: `読み込みを中止しました。${ok} / ${files.length} 件を読み込みずみです` });
+    else if (skipped || ok > 1) this.notify({ kind: "success", text: `${ok} 件を読み込みました${skipped ? `（対応していない ${skipped} 件は除きました）` : ""}` });
     if (restored.length) this.notify({
       kind: "info", text: `${restored.length} ページは、前回の結果と修正を引き継ぎました`,
       action: { label: "使わない", run: () => void this.discardRestored(restored) },
     });
   }
 
-  private async openFile(file: File): Promise<Page[]> {
+  /** ファイルを開き、前回の結果か様式を当てはめたページを作る。一覧にはまだ足さない */
+  private async prepare(file: File, name: string): Promise<Parameters<Store["addPages"]>[0]> {
     const opened = await this.backend.open(file);
     const bytes = new Uint8Array(await file.arrayBuffer());
     const hash = await fileHash(bytes);
@@ -65,11 +87,11 @@ export class Actions {
     for (const [i, s] of saved.entries()) for (let n = 0; n < (s?.turns ?? 0); n++) await this.backend.rotate(opened.id, i);
     const template = this.templates.find(this.store.settings.autoTemplate);
     if (template && saved.some((s) => !s)) this.store.set(template.reading);
-    const common = { docId: opened.id, name: file.name || "貼り付けた画像", pageCount: opened.pages.length, isPdf: opened.isPdf, isSample: false, fileHash: hash, takenAt: takenAt(bytes) };
-    return this.store.addPages(opened.pages.map((p, index) => {
+    const common = { docId: opened.id, name, pageCount: opened.pages.length, isPdf: opened.isPdf, isSample: false, fileHash: hash, takenAt: takenAt(bytes) };
+    return opened.pages.map((p, index) => {
       const s = saved[index];
       return { ...common, ...p, index, ...(s ? { ...s, status: "done" as const, restored: true } : template ? fit(template, p) : {}) };
-    }));
+    });
   }
 
   private async discardRestored(pages: Page[]): Promise<void> {
@@ -183,7 +205,7 @@ export class Actions {
   // ── 読み取り ──
   async read(pages: Page[]): Promise<void> {
     const { store } = this;
-    if (store.job || !pages.length) return;
+    if (store.job || store.loading || !pages.length) return;
     const now = Date.now();
     const job = (store.job = { current: 0, total: pages.length, page: null as Page | null, stage: "", done: 0, count: 0, startedAt: now, updatedAt: now, cancelling: false });
     for (const p of pages) p.status = "waiting";
@@ -248,6 +270,7 @@ export class Actions {
   }
 
   cancel(): void {
+    if (this.store.loading) { this.store.loading.cancelling = true; this.store.bus.emit("job"); return; }
     if (!this.store.job) return;
     this.store.job.cancelling = true;
     this.store.bus.emit("job");

@@ -1,7 +1,8 @@
 // dist/index.html を直接開き、主な操作を通しで確かめる（サーバー不要）。
 // 使い方: npm run build && npm run e2e [画面を保存するフォルダー]
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -133,6 +134,19 @@ await step("サンプルだけを消し、元に戻せる", async () => {
   await page.getByText("写真や PDF をここに入れてください").waitFor();
   await toast("サンプル").getByRole("button", { name: "元に戻す" }).click();
   await page.waitForFunction(() => document.querySelector(".rail__badge").textContent === "12");
+});
+await step("ページが多いときは、状態でしぼり込める", async () => {
+  await rail("ファイル");
+  await page.locator(".side .chip", { hasText: "未読 10" }).click();
+  assert.equal(await page.locator(".page").count(), 10);
+  await page.locator(".side .chip", { hasText: "すべて 12" }).click();
+  await rail("サンプル");
+});
+await step("フォルダーを選べる。読める形式がなければ伝える", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hwocr-"));
+  writeFileSync(join(dir, "メモ.docx"), "x");
+  await page.locator('input[aria-label="フォルダー"]').setInputFiles(dir);
+  await toast("対応していない 1 件を除きました").waitFor();
 });
 await step("PDF：埋め込み文字を表示する", async () => {
   await rail("ファイル");
