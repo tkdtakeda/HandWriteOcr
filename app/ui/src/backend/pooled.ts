@@ -49,6 +49,8 @@ export class PooledBackend implements Backend {
   findWhite: Backend["findWhite"] = (id, page, tolerance) => this.use(id, (real) => this.inner.findWhite(real, page, tolerance));
   recognize: Backend["recognize"] = (job, id, page, options, onProgress) => this.use(id, (real) => this.inner.recognize(job, real, page, options, onProgress));
   cancel: Backend["cancel"] = (job) => this.inner.cancel(job);
+  pickFolder: Backend["pickFolder"] = () => this.inner.pickFolder();
+  savePdf: Backend["savePdf"] = (id, page, name) => this.use(id, (real) => this.inner.savePdf(real, page, name));
   save: Backend["save"] = (name, data) => this.inner.save(name, data);
 
   private async add(size: number, reopen: () => Promise<Opened>): Promise<Opened> {

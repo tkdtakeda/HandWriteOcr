@@ -14,6 +14,7 @@ use serde::Serialize;
 use tauri::ipc::{Channel, InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, State};
 
+use crate::named;
 use crate::state::{AppState, Inner};
 
 type Reply<T> = std::result::Result<T, String>;
@@ -184,4 +185,25 @@ pub async fn save_file(request: Request<'_>) -> Reply<Option<String>> {
     let Some(file) = picked else { return Ok(None) };
     file.write(bytes).await.map_err(|e| format!("保存できませんでした。Excel などで開いていれば、閉じてからもう一度お試しください: {e}"))?;
     Ok(Some(file.path().display().to_string()))
+}
+
+/// 名前を付けた PDF の保存先を選んでもらう。取りやめたときは None
+#[tauri::command]
+pub async fn pick_folder(state: State<'_, AppState>) -> Reply<Option<String>> {
+    let picked = rfd::AsyncFileDialog::new().set_title("名前を付けた PDF の保存先").pick_folder().await;
+    let Some(folder) = picked else { return Ok(None) };
+    state.share().set_folder(folder.path().to_path_buf());
+    Ok(Some(folder.path().display().to_string()))
+}
+
+/// 選ばれたフォルダーへ、PDF（または、その中の 1 ページ）を新しい名前で写す。元のファイルには触れない
+#[tauri::command]
+pub async fn save_pdf(state: State<'_, AppState>, id: u32, page: Option<usize>, name: String) -> Reply<String> {
+    blocking(state, move |s| {
+        let folder = s.folder()?;
+        let bytes = s.document(id)?.lock().unwrap().pdf_bytes(page)?;
+        let path = named::write_new(&folder, &name, "pdf", &bytes)?;
+        Ok(path.file_name().unwrap_or_default().to_string_lossy().into_owned())
+    })
+    .await
 }

@@ -217,6 +217,23 @@ await step("様式：名前を付けた範囲を保存し、ほかのページ�
   await page.waitForFunction(() => document.querySelectorAll(".line__input").length === 2);
   assert.deepEqual(await values(), ["B-201", "異常なし"]);
 });
+await step("名付け：読み取った文字から PDF の名前を作る", async () => {
+  await rail("名付け");
+  await page.getByRole("radio", { name: "1 ページずつ" }).click();
+  const names = page.locator(".naming input");
+  const rule = page.getByLabel("名前の決め方", { exact: true });
+  assert.equal(await rule.inputValue(), "{品番}");
+  const row = page.getByLabel(/点検票 3 枚の PDF.* 2 ページ目 の新しい名前/);
+  assert.equal(await row.inputValue(), "B-201");
+  await rule.press("End"); await page.keyboard.type("_");
+  await page.locator(".side .chip", { hasText: "内容" }).click();
+  await page.waitForFunction(() => [...document.querySelectorAll(".naming input")].some((i) => i.value === "B-201_異常なし"));
+  await row.fill("B-201/再"); await page.keyboard.press("Enter");
+  await page.waitForFunction(() => [...document.querySelectorAll(".naming input")].some((i) => i.value === "B-201-再"));
+  assert.ok((await names.count()) >= 1);
+  await page.getByRole("button", { name: /保存先を選んで \d+ 件を保存/ }).click();
+  await toast("配布版で使えます").waitFor();
+});
 await step("縦書きは右の行から並ぶ", async () => {
   await rail("範囲");
   await page.getByRole("radio", { name: "全体" }).click();

@@ -42,6 +42,16 @@ pub fn page_sizes(bytes: &[u8]) -> Result<Vec<(u32, u32)>> {
     })
 }
 
+/// 1 ページだけの PDF を作る。絵に変えず、埋め込まれた文字もそのまま残す
+pub fn extract_page(bytes: &[u8], index: usize) -> Result<Vec<u8>> {
+    with_document(bytes, |doc| {
+        let pdfium = PDFIUM.get().context("PDF 部品が準備されていません")?;
+        let mut one = pdfium.create_new_pdf()?;
+        one.pages_mut().copy_page_from_document(doc, index as _, 0)?;
+        Ok(one.save_to_bytes()?)
+    })
+}
+
 fn pixel_size(w: f32, h: f32) -> (u32, u32) {
     let scale = (DPI / 72.0).min(MAX_SIDE / w.max(h));
     (((w * scale).round() as u32).max(1), ((h * scale).round() as u32).max(1))

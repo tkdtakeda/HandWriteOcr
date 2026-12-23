@@ -124,3 +124,15 @@ fn cancel_stops_with_a_clear_message() {
     let Some(e) = engine() else { return };
     assert_eq!(read(e, "photo-notes.jpg", 0, &cpu(), true).unwrap_err().to_string(), CANCELLED);
 }
+
+#[test]
+fn one_page_pdf_keeps_its_embedded_text() {
+    let Some(_) = engine() else { return };
+    let doc = Document::open(std::fs::read(root().join("app/ui/public/samples/form-embedded.pdf")).unwrap()).unwrap();
+    let one = Document::open(doc.pdf_bytes(Some(1)).unwrap()).unwrap();
+    assert_eq!(one.pages().len(), 1);
+    let texts = |d: &Document, i| d.embedded(i).unwrap().unwrap().good.into_iter().map(|l| l.text).collect::<Vec<_>>();
+    assert!(!texts(&one, 0).is_empty());
+    assert_eq!(texts(&one, 0), texts(&doc, 1));
+    assert_eq!(doc.pdf_bytes(None).unwrap(), std::fs::read(root().join("app/ui/public/samples/form-embedded.pdf")).unwrap());
+}

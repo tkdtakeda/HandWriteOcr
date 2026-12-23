@@ -5,6 +5,7 @@ import type { History } from "../metrics/history.ts";
 import { learn } from "../reading/learner.ts";
 import type { Notify } from "../ui/toast.ts";
 import { takenAt } from "./exif.ts";
+import type { NamedFile } from "../output/naming.ts";
 import type { Intake } from "./intake.ts";
 import { fileHash, type Keeper } from "./keeper.ts";
 import { SAMPLES } from "./samples.ts";
@@ -359,6 +360,23 @@ export class Actions {
     try {
       const where = await this.backend.save(name, data);
       if (where) this.notify({ kind: "success", text: `保存しました：${where}` });
+    } catch (e) { this.notify({ kind: "error", text: message(e) }); }
+  }
+
+  /** 保存先を選び、名前を付けた PDF の写しを書く。1 件の失敗で残りを止めない */
+  async saveNamed(files: NamedFile[], onProgress: (done: number) => void): Promise<void> {
+    try {
+      const folder = await this.backend.pickFolder();
+      if (!folder) return;
+      const failed: string[] = [];
+      for (const [i, f] of files.entries()) {
+        try { await this.backend.savePdf(f.docId, f.page, f.name); }
+        catch (e) { failed.push(`${f.name}.pdf：${message(e)}`); }
+        onProgress(i + 1);
+      }
+      const ok = files.length - failed.length;
+      if (failed.length) this.notify({ kind: "error", text: `${ok} 件を保存し、${failed.length} 件は保存できませんでした：${folder}`, detail: failed.join("\n") });
+      else this.notify({ kind: "success", text: `${ok} 件の PDF を保存しました：${folder}` });
     } catch (e) { this.notify({ kind: "error", text: message(e) }); }
   }
 }

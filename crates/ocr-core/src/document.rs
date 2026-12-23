@@ -33,6 +33,15 @@ impl Document {
         self.is_pdf
     }
 
+    /// PDF の中身。ページを指定すると、その 1 ページだけの PDF にする。画面での回転は含めない
+    pub fn pdf_bytes(&self, page: Option<usize>) -> Result<Vec<u8>> {
+        anyhow::ensure!(self.is_pdf, "PDF ではありません");
+        match page {
+            Some(i) if self.sizes.len() > 1 => pdf::extract_page(&self.bytes, i),
+            _ => Ok(self.bytes.clone()),
+        }
+    }
+
     pub fn pages(&self) -> Vec<PageInfo> {
         (0..self.sizes.len()).map(|i| self.page(i)).collect()
     }

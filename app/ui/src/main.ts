@@ -24,6 +24,7 @@ import "./ui/panel-files.ts";
 import "./ui/panel-reading.ts";
 import "./ui/panel-dictionary.ts";
 import "./ui/panel-templates.ts";
+import "./ui/panel-naming.ts";
 import "./ui/panel-search.ts";
 import "./ui/panel-timing.ts";
 import { samplesPanel } from "./ui/panel-files.ts";

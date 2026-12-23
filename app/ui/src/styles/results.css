@@ -17,6 +17,9 @@
 .line.is-selected { background: var(--color-primary-soft); }
 .line__crop { display: block; max-width: 100%; max-height: var(--height-crop); margin-bottom: var(--space-1); border-radius: var(--radius-s); }
 .line.is-selected .line__crop { max-height: calc(var(--height-crop) * 1.7); }
+.line.is-tall { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-3); align-content: start; }
+.line.is-tall > * { grid-column: 2; }
+.line.is-tall .line__crop { grid-column: 1; grid-row: 1 / span 4; max-height: calc(var(--height-crop) * 4); margin: 0; }
 .line__main { display: flex; align-items: center; gap: var(--space-2); }
 .line__input { flex: 1; min-width: 0; height: var(--control-height); padding: 0 var(--space-2); font-size: var(--font-size-input); border: 1px solid var(--color-line); border-radius: var(--radius-s); background: var(--color-surface); }
 .line__input:focus { border-color: var(--color-primary); }

@@ -22,6 +22,8 @@ pub struct Inner {
     rasters: Mutex<VecDeque<Raster>>,
     jobs: Mutex<HashMap<u32, Arc<AtomicBool>>>,
     next_id: AtomicU32,
+    /// 利用者が選んだ保存先
+    folder: Mutex<Option<PathBuf>>,
 }
 
 impl AppState {
@@ -32,6 +34,7 @@ impl AppState {
             rasters: Default::default(),
             jobs: Default::default(),
             next_id: AtomicU32::new(1),
+            folder: Default::default(),
         }))
     }
     pub fn share(&self) -> Arc<Inner> {
@@ -93,6 +96,13 @@ impl Inner {
 
     pub fn forget_raster(&self, id: u32, page: usize) {
         self.rasters.lock().unwrap().retain(|r| r.0 != (id, page));
+    }
+
+    pub fn set_folder(&self, folder: PathBuf) {
+        *self.folder.lock().unwrap() = Some(folder);
+    }
+    pub fn folder(&self) -> Result<PathBuf> {
+        self.folder.lock().unwrap().clone().context("保存先のフォルダーを選んでください")
     }
 
     pub fn start_job(&self, id: u32) -> Arc<AtomicBool> {

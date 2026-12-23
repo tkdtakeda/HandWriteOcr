@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod named;
 mod state;
 
 fn main() {
@@ -18,6 +19,8 @@ fn main() {
             commands::recognize,
             commands::cancel,
             commands::save_file,
+            commands::pick_folder,
+            commands::save_pdf,
         ])
         .run(tauri::generate_context!())
         .expect("画面を起動できませんでした");

@@ -1,5 +1,6 @@
 import { h, icon } from "../core/dom.ts";
 import type { LineView, Page } from "../core/store.ts";
+import { fieldLines } from "../output/fields.ts";
 import { allFormats, pageTitle, plainText, type PageLines } from "../output/formats.ts";
 import { matrix, toTsv } from "../table/grid.ts";
 import { tableView } from "./table-view.ts";
@@ -14,11 +15,7 @@ const SOURCE = {
   typed: { icon: "keyboard", label: "手で入力" },
 };
 
-/** 名前を付けた範囲ごとに、中の文字をつなぐ */
-function fieldsOf(page: Page, lines: LineView[]): [string, string][] {
-  const center = (v: LineView) => [v.line.rect.x + v.line.rect.w / 2, v.line.rect.y + v.line.rect.h / 2] as const;
-  return page.regions.flatMap((r) => (r.name ? [[r.name, lines.filter((v) => { const [x, y] = center(v); return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h; }).map((v) => v.text).join("\n")]] : []));
-}
+const fieldsOf = (page: Page, lines: LineView[]): [string, string][] => fieldLines(page, lines).map((f) => [f.name, f.lines.map((v) => v.text).join("\n")]);
 
 /** 出力や検索の対象になる行 */
 export function collect({ store }: Context, pages: Page[]): PageLines[] {
@@ -151,9 +148,12 @@ export function createResults(root: HTMLElement, ctx: Context): void {
       const id = Number((c.closest("[data-row]") as HTMLElement).dataset.row);
       const r = [...(p.result?.lines ?? []), ...p.added].find((l) => l.id === id)?.rect;
       if (!r) continue;
-      const pad = r.h * 0.12;
+      const pad = Math.min(r.w, r.h) * 0.12;
       const [sw, sh] = [(r.w + pad * 2) * k, (r.h + pad * 2) * k];
-      const height = 88;
+      // 縦書きの行は、そのままの高さに縮めると読めないので、左に大きく置く
+      const tall = sh > sw * 1.8;
+      c.closest(".line")?.classList.toggle("is-tall", tall);
+      const height = tall ? 360 : 88;
       c.width = Math.max(1, Math.min(900, Math.round((sw / sh) * height)));
       c.height = Math.max(1, Math.round((c.width * sh) / sw));
       c.getContext("2d")!.drawImage(image, (r.x - pad) * k, (r.y - pad) * k, sw, sh, 0, 0, c.width, c.height);

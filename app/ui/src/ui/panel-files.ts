@@ -48,7 +48,7 @@ register({
         ...(store.pages.length ? [h("button", { class: "button button--small button--quiet", disabled: busy, onclick: () => actions.clearAll() }, "すべて外す")] : []));
       if (!store.pages.length) list.replaceChildren(h("li", { class: "note" }, "まだファイルを読み込んでいません"));
     };
-    body.append(group("読み込んだページ", filters, list, tools));
+    body.append(group("読み込んだページ", tools, filters, list));
 
     // ── 前回の続き ──
     const { keeper, notify } = ctx;
